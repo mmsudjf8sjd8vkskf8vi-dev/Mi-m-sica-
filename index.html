@@ -93,12 +93,15 @@ input[type=range]::-moz-range-thumb{width:0;height:0;border:0}
 <div id="lib">
   <div class="top">
     <button id="back" class="add"></button>
-    <label class="add" data-i="plus" data-s="18"><input id="file" type="file" accept="audio/*" multiple hidden>Añadir música</label>
+    <button id="addBtn" class="add" data-i="plus" data-s="18">Añadir música</button>
+    <input id="file" type="file" accept="audio/*" multiple hidden>
+    <input id="dir" type="file" webkitdirectory multiple hidden>
   </div>
   <h1 id="h1">Canciones</h1>
   <input id="q" class="search" type="search" placeholder="Buscar canciones o artistas">
   <div id="acts" class="acts"></div>
   <div id="list"></div>
+  <button id="sync" class="clear" hidden>Buscar música nueva en la carpeta</button>
   <button id="clear" class="clear" hidden>Borrar biblioteca</button>
 </div>
 
@@ -165,14 +168,14 @@ function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clea
 /* ---------- Base de datos local ---------- */
 let db;
 const dbReady=new Promise(res=>{
-  try{const r=indexedDB.open('musica',1);
-    r.onupgradeneeded=()=>r.result.createObjectStore('s',{keyPath:'id',autoIncrement:true});
+  try{const r=indexedDB.open('musica',2);
+    r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('s'))d.createObjectStore('s',{keyPath:'id',autoIncrement:true});if(!d.objectStoreNames.contains('h'))d.createObjectStore('h')};
     r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res();
   }catch(e){res()}
 });
-const dbDo=(mode,fn)=>new Promise(res=>{
+const dbDo=(mode,fn,st='s')=>new Promise(res=>{
   if(!db)return res();
-  try{const t=db.transaction('s',mode),r=fn(t.objectStore('s'));t.oncomplete=()=>res(r&&r.result);t.onerror=()=>res()}catch(e){res()}
+  try{const t=db.transaction(st,mode),r=fn(t.objectStore(st));t.oncomplete=()=>res(r&&r.result);t.onerror=()=>res()}catch(e){res()}
 });
 
 /* ---------- Etiquetas ID3 ---------- */
@@ -215,19 +218,54 @@ async function build(blob,name,id){
   const t=await tags(blob);
   return{id:id??'t'+(++tmp),title:t.title||name.replace(/\.[^.]+$/,''),artist:t.artist||'Artista desconocido',album:t.album||'',cover:t.cover||'',url:URL.createObjectURL(blob)};
 }
+let dirH=null;
+const known=new Set(),isAudio=f=>f.type.startsWith('audio')||/\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i.test(f.name);
 async function addFiles(files){
+  let n=0;
   for(const f of files){
-    if(!(f.type.startsWith('audio')||/\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i.test(f.name)))continue;
+    if(!isAudio(f))continue;
+    const k=f.name+'|'+f.size;if(known.has(k))continue;
+    known.add(k);
     const id=await dbDo('readwrite',s=>s.add({name:f.name,blob:f}));
     songs.push(await build(f,f.name,id));
+    if(++n%10===0){toast('Leyendo… '+n);render()}
   }
   render();
+  toast(n?'Se añadieron '+n+(n>1?' canciones':' canción'):'No hay canciones nuevas');
 }
 async function load(){
   await dbReady;
   const all=await dbDo('readonly',s=>s.getAll());
-  for(const r of all||[])songs.push(await build(r.blob,r.name,r.id));
+  for(const r of all||[]){known.add(r.name+'|'+r.blob.size);songs.push(await build(r.blob,r.name,r.id))}
+  dirH=(await dbDo('readonly',s=>s.get('dir'),'h'))||null;
   render();
+}
+async function walk(d,out,depth=0){
+  for await(const [,h] of d.entries()){
+    if(h.kind==='file'){if(/\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i.test(h.name))out.push(h)}
+    else if(depth<4)await walk(h,out,depth+1);
+  }
+}
+async function scan(d){
+  toast('Buscando música…');
+  const hs=[];await walk(d,hs);
+  const fs=[];for(const h of hs){try{fs.push(await h.getFile())}catch(e){}}
+  await addFiles(fs);
+}
+async function pickFolder(){
+  if(!window.showDirectoryPicker){$('#dir').click();return}
+  try{
+    const d=await showDirectoryPicker({id:'musica',mode:'read'});
+    dirH=d;await dbDo('readwrite',s=>s.put(d,'dir'),'h');
+    await scan(d);
+  }catch(e){if(e.name!=='AbortError')toast('No se pudo leer esa carpeta. Prueba con otra.')}
+}
+async function syncFolder(){
+  try{
+    if(!dirH)return pickFolder();
+    if(await dirH.queryPermission({mode:'read'})!=='granted'&&await dirH.requestPermission({mode:'read'})!=='granted')return toast('Falta el permiso de la carpeta');
+    await scan(dirH);
+  }catch(e){dirH=null;render();toast('No se pudo leer la carpeta. Elígela otra vez.')}
 }
 const setArt=(el,s)=>{el.style.backgroundImage=s&&s.cover?`url(${s.cover})`:'';el.textContent=s&&s.cover?'':'♪'};
 
@@ -267,7 +305,8 @@ function render(){
   $('#q').style.display=(!d&&t==='songs')?'':'none';
   $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   $('#clear').hidden=!songs.length||!!d||t!=='songs';
-  if(!songs.length&&t!=='lists'){L.innerHTML='<div class="empty"><div class="big">🎵</div>Toca “Añadir música” y elige<br>tus canciones. Se quedan guardadas aquí.</div>';return}
+  $('#sync').hidden=!dirH||!!d||t!=='songs';
+  if(!songs.length&&t!=='lists'){L.innerHTML='<div class="empty"><div class="big">🎵</div>Toca “Añadir música” y elige<br>tus canciones o una carpeta.<br>Se quedan guardadas aquí.</div>';return}
   if(d){
     const ss=dsongs(d);
     if(ss.length){
@@ -399,6 +438,9 @@ $('#mini').onclick=()=>openFull();
 $('#grip').onclick=()=>$('#full').classList.remove('open');
 const openFull=()=>$('#full').classList.add('open');
 $('#file').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+$('#dir').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+$('#addBtn').onclick=()=>sheet('Añadir música',[{t:'Elegir canciones',f:()=>$('#file').click()},{t:'Elegir una carpeta',f:()=>pickFolder()}]);
+$('#sync').onclick=syncFolder;
 $('#q').oninput=render;
 $('#back').onclick=()=>go({t:view.t});
 $$('#tabs button').forEach(b=>b.onclick=()=>go({t:b.dataset.t}));
@@ -406,7 +448,7 @@ $('#clear').onclick=async()=>{
   if(!confirm('¿Borrar toda la música guardada en esta página?'))return;
   a.pause();a.removeAttribute('src');
   await dbDo('readwrite',s=>s.clear());
-  songs=[];q=[];qi=-1;data.fav=[];data.lists.forEach(l=>l.ids=[]);save();
+  songs=[];known.clear();q=[];qi=-1;data.fav=[];data.lists.forEach(l=>l.ids=[]);save();
   $('#mini').style.display='none';$('#full').classList.remove('open');render();
 };
 if('mediaSession' in navigator){
