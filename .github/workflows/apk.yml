@@ -187,6 +187,7 @@ jobs:
               state: function () { return call('state'); },
               addNext: function (o) { return call('addNext', o); },
               addEnd: function (o) { return call('addEnd', o); },
+              download: function (o) { return call('download', o); },
               addListener: function (ev, cb) {
                 if (ev === 'state') listeners.push(cb);
                 return Promise.resolve({ remove: function () {} });
@@ -563,6 +564,47 @@ jobs:
             public class MusicBridge {
               @JavascriptInterface public String scan() { return MusicService.scanJson(MainActivity.this); }
               @JavascriptInterface public String state() { return MusicService.stateJsonString(); }
+              // Descargar un adelanto (URL https) y guardarlo en la carpeta Música del teléfono.
+              @JavascriptInterface public String download(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final String url = o.optString("url", ""), title = o.optString("title", "Canción"), artist = o.optString("artist", "");
+                  new Thread(new Runnable() { @Override public void run() {
+                    boolean ok = false;
+                    try {
+                      java.net.URL u = new java.net.URL(url);
+                      java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+                      c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                      c.setRequestProperty("User-Agent", "Mozilla/5.0");
+                      java.io.InputStream in = c.getInputStream();
+                      String name = (title + (artist.isEmpty() ? "" : " - " + artist)).replaceAll("[\\\\/:*?\"<>|]", "").trim();
+                      if (name.isEmpty()) name = "Canción";
+                      android.content.ContentValues v = new android.content.ContentValues();
+                      v.put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, name + ".m4a");
+                      v.put(android.provider.MediaStore.Audio.Media.MIME_TYPE, "audio/mp4");
+                      v.put(android.provider.MediaStore.Audio.Media.TITLE, title);
+                      v.put(android.provider.MediaStore.Audio.Media.ARTIST, artist);
+                      if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        v.put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_MUSIC + "/Mi Música");
+                        v.put(android.provider.MediaStore.Audio.Media.IS_PENDING, 1);
+                      }
+                      android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+                      java.io.OutputStream out = getContentResolver().openOutputStream(uri);
+                      byte[] buf = new byte[8192]; int n; while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                      out.close(); in.close();
+                      if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        android.content.ContentValues v2 = new android.content.ContentValues();
+                        v2.put(android.provider.MediaStore.Audio.Media.IS_PENDING, 0);
+                        getContentResolver().update(uri, v2, null, null);
+                      }
+                      ok = true;
+                    } catch (Exception e) {}
+                    final String js = "window.dispatchDownloadDone && window.dispatchDownloadDone(" + (ok ? "{\"ok\":true}" : "{\"ok\":false}") + ")";
+                    runOnUiThread(new Runnable() { @Override public void run() { try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {} } });
+                  }}).start();
+                } catch (Exception e) {}
+                return "{}";
+              }
               @JavascriptInterface public String play() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { if (MusicService.player != null) MusicService.player.play(); } }); return "{}"; }
               @JavascriptInterface public String pause() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { if (MusicService.player != null) MusicService.player.pause(); } }); return "{}"; }
               @JavascriptInterface public String next() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { MusicService.doNext(); } }); return "{}"; }
