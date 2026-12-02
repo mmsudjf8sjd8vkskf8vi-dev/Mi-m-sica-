@@ -240,7 +240,7 @@ async function addFiles(files){
 async function loadNative(){
   try{
     const r=await M.scan();
-    songs=r.songs.map(x=>({id:'n'+x.id,mid:String(x.id),title:x.title||'Sin título',artist:x.artist||'Artista desconocido',album:x.album||'',cover:Capacitor.convertFileSrc('content://media/external/audio/media/'+x.id+'/albumart'),url:x.uri}));
+    songs=r.songs.map(x=>({id:'n'+x.id,mid:String(x.id),title:x.title||'Sin título',artist:x.artist||'Artista desconocido',album:x.album||'',cover:x.albumId?Capacitor.convertFileSrc('content://media/external/audio/albumart/'+x.albumId):'',url:x.uri}));
     songs.sort((x,y)=>x.title.localeCompare(y.title));
     toast(songs.length?songs.length+' canciones':'No encontré canciones');
   }catch(e){toast('Necesito permiso para ver tu música')}
