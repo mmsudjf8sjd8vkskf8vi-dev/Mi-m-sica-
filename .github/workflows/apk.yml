@@ -591,9 +591,9 @@ jobs:
       - name: Build APK (Gradle directo, sin wrapper)
         run: |
           cd android
-          curl -sL https://services.gradle.org/distributions/gradle-8.5-bin.zip -o /tmp/gradle.zip
+          curl -sL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
-          /tmp/gradle-8.5/bin/gradle assembleDebug --stacktrace
+          /tmp/gradle-8.7/bin/gradle assembleDebug --stacktrace
           ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
