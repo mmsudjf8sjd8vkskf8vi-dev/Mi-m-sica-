@@ -281,6 +281,15 @@ jobs:
 
             @Nullable @Override public IBinder onBind(Intent intent) { return null; }
 
+            // Si el usuario cierra la app por completo (la desliza en Recientes),
+            // la música se apaga también y se quita la notificación.
+            @Override public void onTaskRemoved(Intent rootIntent) {
+              if (player != null) player.pause();
+              stopForeground(true);
+              stopSelf();
+              super.onTaskRemoved(rootIntent);
+            }
+
             @Override public void onDestroy() {
               if (session != null) { session.release(); session = null; }
               if (player != null) { player.release(); player = null; }
@@ -308,7 +317,7 @@ jobs:
               try {
                 JSONArray arr = new JSONArray();
                 Uri uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-                String[] proj = { MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM };
+                String[] proj = { MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID };
                 String sel = MediaStore.Audio.Media.IS_MUSIC + "!=0";
                 Cursor c = ctx.getContentResolver().query(uri, proj, sel, null, MediaStore.Audio.Media.TITLE + " ASC");
                 if (c != null) {
@@ -316,6 +325,7 @@ jobs:
                   int iT = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
                   int iA = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
                   int iAl = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
+                  int iAlId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID);
                   while (c.moveToNext()) {
                     long id = c.getLong(iId);
                     JSONObject o = new JSONObject();
@@ -323,6 +333,7 @@ jobs:
                     o.put("title", c.getString(iT) == null ? "Sin título" : c.getString(iT));
                     o.put("artist", c.getString(iA) == null ? "Artista desconocido" : c.getString(iA));
                     o.put("album", c.getString(iAl) == null ? "" : c.getString(iAl));
+                    o.put("albumId", c.getLong(iAlId));
                     o.put("uri", ContentUris.withAppendedId(uri, id).toString());
                     arr.put(o);
                   }
