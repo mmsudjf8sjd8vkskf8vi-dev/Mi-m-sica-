@@ -188,6 +188,8 @@ jobs:
               addNext: function (o) { return call('addNext', o); },
               addEnd: function (o) { return call('addEnd', o); },
               download: function (o) { return call('download', o); },
+              openUrl: function (o) { return call('openUrl', o); },
+              share: function (o) { return call('share', o); },
               addListener: function (ev, cb) {
                 if (ev === 'state') listeners.push(cb);
                 return Promise.resolve({ remove: function () {} });
@@ -602,6 +604,40 @@ jobs:
                     final String js = "window.dispatchDownloadDone && window.dispatchDownloadDone(" + (ok ? "{\"ok\":true}" : "{\"ok\":false}") + ")";
                     runOnUiThread(new Runnable() { @Override public void run() { try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {} } });
                   }}).start();
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Abrir una URL en el navegador / app de YouTube.
+              @JavascriptInterface public String openUrl(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final String url = o.optString("url", "");
+                  if (!url.isEmpty()) {
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                      try {
+                        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                        startActivity(i);
+                      } catch (Exception e) {}
+                    }});
+                  }
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Compartir una canción (texto) por WhatsApp u otra app.
+              @JavascriptInterface public String share(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final String text = o.optString("text", "");
+                  if (!text.isEmpty()) {
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                      try {
+                        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                        i.setType("text/plain");
+                        i.putExtra(android.content.Intent.EXTRA_TEXT, text);
+                        startActivity(android.content.Intent.createChooser(i, "Compartir canción"));
+                      } catch (Exception e) {}
+                    }});
+                  }
                 } catch (Exception e) {}
                 return "{}";
               }
