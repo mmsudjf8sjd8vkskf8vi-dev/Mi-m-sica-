@@ -107,6 +107,7 @@ jobs:
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
             <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
             <uses-permission android:name="android.permission.WAKE_LOCK" />
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
             <application
               android:allowBackup="true"
               android:icon="@mipmap/ic_launcher"
@@ -190,6 +191,9 @@ jobs:
               download: function (o) { return call('download', o); },
               openUrl: function (o) { return call('openUrl', o); },
               share: function (o) { return call('share', o); },
+              setEq: function (o) { return call('setEq', o); },
+              setCrossfade: function (o) { return call('setCrossfade', o); },
+              setKeepScreen: function (o) { return call('setKeepScreen', o); },
               addListener: function (ev, cb) {
                 if (ev === 'state') listeners.push(cb);
                 return Promise.resolve({ remove: function () {} });
@@ -271,8 +275,56 @@ jobs:
               startForeground(NOTIF_ID, buildNotification("Música", "Listo para sonar"));
               // Mandar la posición a la página cada medio segundo para que la
               // barrita avance, aunque el temporizador de la página no dispare.
-              pushTick = new Runnable() { @Override public void run() { pushState(); mainHandler.postDelayed(pushTick, 500); } };
+              pushTick = new Runnable() { @Override public void run() { pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
               mainHandler.postDelayed(pushTick, 500);
+            }
+
+            // Fundido entre canciones (crossfade simple): baja el volumen al
+            // final de la canción y lo sube al empezar la siguiente.
+            public static boolean crossfade = false;
+            private void fadeTick() {
+              try {
+                if (player == null) return;
+                if (!crossfade) { if (player.getVolume() != 1f) player.setVolume(1f); return; }
+                long d = player.getDuration(), p = player.getCurrentPosition();
+                float v = 1f;
+                if (d > 0) {
+                  if (player.hasNextMediaItem() && d - p < 2000) v = Math.max(0f, (d - p) / 2000f);
+                  else if (p < 2000) v = Math.min(1f, p / 2000f);
+                }
+                if (Math.abs(player.getVolume() - v) > 0.02f) player.setVolume(v);
+              } catch (Exception e) {}
+            }
+
+            // Ecualizador (graves y agudos) sobre la sesión de audio del reproductor.
+            public static android.media.audiofx.Equalizer eq = null;
+            public static int eqSession = -1;
+            public static String eqPreset = "Normal";
+            public static void setEqPreset(final String preset) {
+              eqPreset = preset;
+              mainHandler.post(new Runnable() { @Override public void run() {
+                try {
+                  if (player == null) return;
+                  int sid = player.getAudioSessionId();
+                  if (sid == 0) return;
+                  if (eq == null || eqSession != sid) {
+                    try { if (eq != null) eq.release(); } catch (Exception e) {}
+                    eq = new android.media.audiofx.Equalizer(0, sid); eqSession = sid;
+                  }
+                  short[][] P = {{0,0,0,0,0},{600,500,100,-200,-300},{-300,-200,0,300,600},{300,400,500,300,100},{500,300,0,300,500},{400,300,100,300,400}};
+                  String[] N = {"Normal","Graves","Agudos","Pop","Rock","Clásica"};
+                  int idx = 0; for (int i = 0; i < N.length; i++) if (N[i].equals(preset)) idx = i;
+                  short[] range = eq.getBandLevelRange();
+                  short bands = eq.getNumberOfBands();
+                  for (short b = 0; b < bands && b < P[idx].length; b++) {
+                    short lv = P[idx][b];
+                    if (lv < range[0]) lv = range[0];
+                    if (lv > range[1]) lv = range[1];
+                    eq.setBandLevel(b, lv);
+                  }
+                  eq.setEnabled(true);
+                } catch (Exception e) {}
+              }});
             }
 
             @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -638,6 +690,34 @@ jobs:
                       } catch (Exception e) {}
                     }});
                   }
+                } catch (Exception e) {}
+                return "{}";
+              }
+              @JavascriptInterface public String setEq(String json) {
+                try { JSONObject o = new JSONObject(json); MusicService.setEqPreset(o.optString("preset", "Normal")); } catch (Exception e) {}
+                return "{}";
+              }
+              @JavascriptInterface public String setCrossfade(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final boolean on = o.optBoolean("on", false);
+                  MusicService.mainHandler.post(new Runnable() { @Override public void run() {
+                    MusicService.crossfade = on;
+                    if (!on && MusicService.player != null) MusicService.player.setVolume(1f);
+                  }});
+                } catch (Exception e) {}
+                return "{}";
+              }
+              @JavascriptInterface public String setKeepScreen(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final boolean on = o.optBoolean("on", false);
+                  runOnUiThread(new Runnable() { @Override public void run() {
+                    try {
+                      if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    } catch (Exception e) {}
+                  }});
                 } catch (Exception e) {}
                 return "{}";
               }
