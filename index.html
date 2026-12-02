@@ -409,8 +409,11 @@ function next(auto){
 function prev(){if(!q.length)return;if(NAT){M.prev();return}if(a.currentTime>3){a.currentTime=0;return}qi=qi<=0?q.length-1:qi-1;start()}
 function toggle(){if(qi<0){if(songs.length)playFrom(songs,0);return}a.paused?a.play():a.pause()}
 const fmt=t=>isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'0:00';
+let lastPaint=null;
 function paint(){
   const on=!a.paused;
+  if(lastPaint===on)return;
+  lastPaint=on;
   if('mediaSession' in navigator)navigator.mediaSession.playbackState=on?'playing':'paused';
   $('#play').innerHTML=sv(on?P.pause:P.play,34);
   $('#mPlay').innerHTML=sv(on?P.pause:P.play,26);
@@ -483,11 +486,17 @@ if('mediaSession' in navigator){
 }
 if('serviceWorker' in navigator&&!NAT)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 if(NAT){
+  let pendPlay=null;
   const apply=st=>{
-    const wp=a.paused;
-    a.paused=!st.playing;a.duration=(st.duration||0)/1000;a._t=(st.position||0)/1000;
+    const wp=a.paused,pl=!!st.playing;
+    // El botón de pausa parpadeaba solo: a veces llega una lectura suelta
+    // de "pausa" aunque la canción sigue sonando. Solo cambiamos el botón
+    // cuando dos lecturas seguidas dicen lo mismo; el tiempo sigue
+    // actualizándose siempre, sin esperar.
+    if(pl!==!wp){if(pendPlay===pl){a.paused=!pl;pendPlay=null;if(wp!==a.paused)paint()}else pendPlay=pl}
+    else pendPlay=null;
+    a.duration=(st.duration||0)/1000;a._t=(st.position||0)/1000;
     if(st.index>=0&&st.index!==qi&&q[st.index]){qi=st.index;showTrack()}
-    if(wp!==a.paused)paint();
     if(a.ontimeupdate)a.ontimeupdate();
   };
   M.addListener('state',apply);
