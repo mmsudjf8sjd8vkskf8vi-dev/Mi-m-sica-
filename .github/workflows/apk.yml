@@ -249,6 +249,7 @@ jobs:
             public static int repeatMode = 0;
             public static Handler mainHandler = new Handler(Looper.getMainLooper());
             public static Runnable sleepRunnable;
+            public static Runnable pushTick;
             public static MainActivity activity;
 
             @Override public void onCreate() {
@@ -265,6 +266,10 @@ jobs:
               });
               session = new MediaSession.Builder(this, player).build();
               startForeground(NOTIF_ID, buildNotification("Música", "Listo para sonar"));
+              // Mandar la posición a la página cada medio segundo para que la
+              // barrita avance, aunque el temporizador de la página no dispare.
+              pushTick = new Runnable() { @Override public void run() { pushState(); mainHandler.postDelayed(pushTick, 500); } };
+              mainHandler.postDelayed(pushTick, 500);
             }
 
             @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -291,6 +296,7 @@ jobs:
             }
 
             @Override public void onDestroy() {
+              if (pushTick != null) { mainHandler.removeCallbacks(pushTick); pushTick = null; }
               if (session != null) { session.release(); session = null; }
               if (player != null) { player.release(); player = null; }
               super.onDestroy();
