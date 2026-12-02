@@ -549,6 +549,8 @@ jobs:
 
             @Override protected void onDestroy() {
               if (MusicService.activity == this) MusicService.activity = null;
+              // Si el usuario cerró la app con Atrás, la música se apaga también.
+              if (isFinishing()) { stopService(new Intent(this, MusicService.class)); }
               super.onDestroy();
             }
 
