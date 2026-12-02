@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.onrender.mi_musica.twa",
+        "sha256_cert_fingerprints": ["50:47:EE:C8:E2:A1:5A:D1:41:98:0E:E1:74:F3:1A:5D:D1:47:F0:B3:12:D2:F0:A7:E6:4E:E2:48:BA:A4:5B:B2"]
+      }
+    }]
