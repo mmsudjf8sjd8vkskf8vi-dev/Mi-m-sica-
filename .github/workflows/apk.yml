@@ -70,8 +70,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 6
-              versionName '1.5'
+              versionCode 8
+              versionName '1.7'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -597,6 +597,7 @@ jobs:
 
             @Override protected void onCreate(Bundle savedInstanceState) {
               super.onCreate(savedInstanceState);
+              hideBars();
               try {
                 MusicService.activity = this;
                 requestPerms();
@@ -636,6 +637,36 @@ jobs:
                 showErrorScreen(t);
               }
             }
+
+            // Pantalla completa (v1.7): esconde la barra de arriba (hora,
+            // batería) y la de abajo para que la app use toda la pantalla.
+            // Se vuelve a aplicar al regresar a la app y al recuperar el
+            // foco, porque Android quita estos flags al mostrar un diálogo,
+            // el permiso o al deslizar para ver las barras. Con el gesto de
+            // deslizar desde el borde las barras vuelven un momento y se
+            // esconden solas.
+            private void hideBars() {
+              try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                  getWindow().setDecorFitsSystemWindows(false);
+                  android.view.WindowInsetsController c = getWindow().getInsetsController();
+                  if (c != null) {
+                    c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                    c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                  }
+                } else {
+                  android.view.View d = getWindow().getDecorView();
+                  d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                }
+              } catch (Exception e) {}
+            }
+            @Override protected void onResume() { super.onResume(); hideBars(); }
+            @Override public void onWindowFocusChanged(boolean hasFocus) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars(); }
 
             // Pantalla de error de diagnóstico: fondo negro, texto blanco con la
             // clase del error, el mensaje y las primeras 8 líneas del stack.
