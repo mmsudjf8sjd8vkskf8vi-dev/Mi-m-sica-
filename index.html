@@ -194,7 +194,7 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const NAT=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 let M=null;
 if(NAT){try{M=(Capacitor.Plugins&&Capacitor.Plugins.Music)||Capacitor.registerPlugin('Music')}catch(e){}}
-const a=NAT?{paused:true,duration:0,_t:0,get currentTime(){return this._t},set currentTime(v){this._t=v;M.seek({ms:Math.round(v*1000)})},play(){M.play();return Promise.resolve()},pause(){M.pause()},removeAttribute(){}}:$('#a');
+const a=NAT?{paused:true,duration:0,_t:0,get currentTime(){return this._t},set currentTime(v){this._t=v;M.seek({ms:Math.round(v*1000)})},play(){this.paused=false;M.play();return Promise.resolve()},pause(){this.paused=true;M.pause()},removeAttribute(){}}:$('#a');
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=t=>{t=Math.max(0,Math.round(t||0));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
 let toastT=null;
@@ -229,7 +229,7 @@ function load(){if(NAT)loadNative();else render()}
 const setArt=(el,s)=>{
   el.style.backgroundImage=s&&s.cover?`url(${s.cover})`:'';
   el.textContent=s&&s.cover?'':'♪';
-  if(s&&s.cover){const i=new Image();i.onerror=()=>{s.cover='';el.style.backgroundImage='';el.textContent='♪'};i.src=s.cover}
+  if(s&&s.cover){const u=s.cover;const i=new Image();i.onerror=()=>{if(s.cover===u){s.cover='';el.style.backgroundImage='';el.textContent='♪'}};i.src=u}
 };
 
 /* ---------- Vistas ---------- */
@@ -278,19 +278,30 @@ $$('#tabs button').forEach(b=>b.onclick=()=>{
 });
 
 /* ---------- Reproducción ---------- */
+let applyNat=null; /* actualiza icono/tiempos desde el estado nativo (se asigna abajo) */
 function start(){
   const s=q[qi];if(!s)return;
-  if(NAT)M.setQueue({items:q.map(x=>({uri:x.url,title:x.title,artist:x.artist,id:x.mid})),index:qi,play:true}).catch(()=>toast('No se pudo reproducir'));
+  if(NAT){a.paused=false;M.setQueue({items:q.map(x=>({uri:x.url,title:x.title,artist:x.artist,id:x.mid})),index:qi,play:true}).catch(()=>toast('No se pudo reproducir'))}
   else{a.src=s.url;a.play().catch(()=>{})}
   showTrack();
 }
 function playFrom(ctx,i){q=ctx.slice();qi=i;start()}
-/* Foto de la canción: arte nativo (dentro del archivo) cuando MediaStore no lo tiene */
+/* Foto de la canción: arte nativo (dentro del archivo) cuando MediaStore no lo tiene;
+   si tampoco hay arte local, buscar la portada en línea (iTunes, gratis) */
 function fetchArt(s){
   if(!NAT||!M||!M.art)return Promise.resolve();
   if(!s.artPromise){
-    s.artPromise=M.art({mid:s.mid}).then(r=>{
-      if(r&&r.data){s.cover=r.data;if(q[qi]===s){setArt($('#cover'),s);setArt($('#mArt'),s);$('#bg').style.background=`url(${s.cover}) center/cover`;}}
+    s.artPromise=M.art({mid:s.mid}).then(async r=>{
+      if(r&&r.data){s.cover=r.data}
+      else{
+        try{
+          const q2=await fetch('https://itunes.apple.com/search?term='+encodeURIComponent(s.artist+' '+s.title)+'&media=music&entity=song&limit=1');
+          const j=await q2.json();
+          const u=j.results&&j.results[0]&&j.results[0].artworkUrl100;
+          if(u)s.cover=u.replace('100x100','600x600');
+        }catch(e){}
+      }
+      if(s.cover&&q[qi]===s){setArt($('#cover'),s);setArt($('#mArt'),s);$('#bg').style.background=`url(${s.cover}) center/cover`;}
     }).catch(()=>{});
   }
   return s.artPromise;
@@ -322,7 +333,7 @@ $('#bFav').onclick=()=>{
 function jumpTo(i){if(!q[i])return;qi=i;start()}
 function next(auto){
   if(!q.length)return;
-  if(NAT){M.next();return}
+  if(NAT){a.paused=false;M.next().catch(()=>{});if(applyNat)M.state().then(applyNat).catch(()=>{});return}
   if(auto&&repeat===2){a.currentTime=0;a.play();return}
   let n=qi+1;
   if(shuffle&&q.length>1){do{n=Math.floor(Math.random()*q.length)}while(n===qi)}
@@ -331,7 +342,7 @@ function next(auto){
 }
 function prev(){
   if(!q.length)return;
-  if(NAT){M.prev();return}
+  if(NAT){a.paused=false;M.prev().catch(()=>{});if(applyNat)M.state().then(applyNat).catch(()=>{});return}
   jumpTo(qi>0?qi-1:0);
 }
 function togglePlay(){
@@ -384,12 +395,18 @@ async function loadLyr(s){
   $('#lyrCard').classList.remove('open');
   if(lyrCache[s.id]){el.textContent=lyrCache[s.id];el.classList.remove('dim');return}
   el.textContent='Buscando la letra…';el.classList.add('dim');
+  const ctl=new AbortController();
+  const t=setTimeout(()=>ctl.abort(),8000);
   try{
-    const r=await fetch('https://api.lyrics.ovh/v1/'+encodeURIComponent(s.artist)+'/'+encodeURIComponent(s.title));
+    const r=await fetch('https://api.lyrics.ovh/v1/'+encodeURIComponent(s.artist)+'/'+encodeURIComponent(s.title),{signal:ctl.signal});
+    clearTimeout(t);
     const j=await r.json();
     if(j.lyrics){lyrCache[s.id]=j.lyrics;if(q[qi]===s){el.textContent=j.lyrics;el.classList.remove('dim')}}
     else if(q[qi]===s){el.textContent='No hay letra para esta canción';el.classList.add('dim')}
-  }catch(e){if(q[qi]===s){el.textContent='No se pudo cargar la letra (revisa tu internet)';el.classList.add('dim')}}
+  }catch(e){
+    clearTimeout(t);
+    if(q[qi]===s){el.textContent=(e&&e.name==='AbortError')?'No hay letra para esta canción':'No se pudo cargar la letra (revisa tu internet)';el.classList.add('dim')}
+  }
 }
 $('#lyrCard').onclick=()=>{
   $('#lyrCard').classList.toggle('open');
@@ -417,17 +434,14 @@ function renderQueue(){
 
 /* ---------- Estado nativo ---------- */
 if(NAT){
-  let pendPlay=null;
-  const apply=st=>{
-    const wp=a.paused, pl=!!st.playing;
-    if(pl!==!wp){if(pendPlay===pl){a.paused=!pl;pendPlay=null;paint()}else pendPlay=pl}
-    else pendPlay=null;
+  applyNat=st=>{
+    a.paused=!st.playing;
     a.duration=(st.duration||0)/1000;a._t=(st.position||0)/1000;
     if(st.index>=0&&st.index!==qi&&q[st.index]){qi=st.index;showTrack()}
     paint();
   };
-  M.addListener('state',apply);
-  setInterval(()=>{if(q.length)M.state().then(apply).catch(()=>{})},500);
+  M.addListener('state',applyNat);
+  setInterval(()=>{if(q.length)M.state().then(applyNat).catch(()=>{})},500);
 }
 if('mediaSession' in navigator){
   const m=navigator.mediaSession;
