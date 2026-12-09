@@ -70,8 +70,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 1
-              versionName '1.0'
+              versionCode 2
+              versionName '1.1'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -194,6 +194,8 @@ jobs:
               setEq: function (o) { return call('setEq', o); },
               setCrossfade: function (o) { return call('setCrossfade', o); },
               setKeepScreen: function (o) { return call('setKeepScreen', o); },
+              setVolume: function (o) { return call('setVolume', o); },
+              removeAt: function (o) { return call('removeAt', o); },
               addListener: function (ev, cb) {
                 if (ev === 'state') listeners.push(cb);
                 return Promise.resolve({ remove: function () {} });
@@ -258,39 +260,68 @@ jobs:
             public static Runnable sleepRunnable;
             public static Runnable pushTick;
             public static MainActivity activity;
+            public static MusicService instance = null;
+            // DIAGNÓSTICO: si onCreate falla, aquí queda el error para reportarlo.
+            public static String lastError = null;
+
+            // Crear ExoPlayer + MediaSession. Separado para poder reintentarlo si
+            // falló al abrir la app (teléfono lento, primera vez).
+            void initPlayer() {
+              if (player != null) return;
+              try {
+                player = new ExoPlayer.Builder(this).build();
+                player.addListener(new Player.Listener() {
+                  @Override public void onIsPlayingChanged(boolean p) { updateNotification(); pushState(); }
+                  @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
+                    if (player != null) currentIndex = player.getCurrentMediaItemIndex();
+                    updateNotification(); pushState();
+                  }
+                  @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos, Player.PositionInfo newPos, int reason) { pushState(); }
+                });
+              } catch (Exception e) { player = null; }
+              try { if (player != null) session = new MediaSession.Builder(this, player).build(); } catch (Exception e) { session = null; }
+            }
 
             @Override public void onCreate() {
               super.onCreate();
-              createChannel();
-              player = new ExoPlayer.Builder(this).build();
-              player.addListener(new Player.Listener() {
-                @Override public void onIsPlayingChanged(boolean p) { updateNotification(); pushState(); }
-                @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
-                  if (player != null) currentIndex = player.getCurrentMediaItemIndex();
-                  updateNotification(); pushState();
-                }
-                @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos, Player.PositionInfo newPos, int reason) { pushState(); }
-              });
-              session = new MediaSession.Builder(this, player).build();
-              startForeground(NOTIF_ID, buildNotification("Música", "Listo para sonar"));
-              // Mandar la posición a la página cada medio segundo para que la
-              // barrita avance, aunque el temporizador de la página no dispare.
-              pushTick = new Runnable() { @Override public void run() { pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
-              mainHandler.postDelayed(pushTick, 500);
+              try {
+                instance = this;
+                createChannel();
+                // startForeground LO PRIMERO: Android mata la app si el servicio no se
+                // pone en primer plano en ~5s tras startForegroundService. Crear
+                // ExoPlayer/MediaSession puede tardar más en un teléfono lento y eso
+                // cerraba la app sola al abrirla. Si algo de abajo falla, la app igual
+                // sigue abierta (sin reproductor) y se reintenta al darle play.
+                try { startForeground(NOTIF_ID, buildNotification("Música", "Listo para sonar")); } catch (Exception e) {}
+                initPlayer();
+                // Mandar la posición a la página cada medio segundo para que la
+                // barrita avance, aunque el temporizador de la página no dispare.
+                pushTick = new Runnable() { @Override public void run() { pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
+                mainHandler.postDelayed(pushTick, 500);
+              } catch (Throwable t) {
+                // DIAGNÓSTICO: guardar el error y NO relanzar; el servicio
+                // simplemente no arranca el reproductor, pero la app sigue abierta.
+                lastError = t.getClass().getName() + (t.getMessage() != null ? ": " + t.getMessage() : "");
+              }
             }
 
             // Fundido entre canciones (crossfade simple): baja el volumen al
             // final de la canción y lo sube al empezar la siguiente.
+            // El volumen que elige el usuario se guarda en "volume" y el
+            // fundido lo usa de base: sin esto, fadeTick devolvería el
+            // volumen a 1 cada medio segundo aunque el usuario lo bajara.
             public static boolean crossfade = false;
+            public static float volume = 1f;
             private void fadeTick() {
               try {
                 if (player == null) return;
-                if (!crossfade) { if (player.getVolume() != 1f) player.setVolume(1f); return; }
+                float base = volume;
+                if (!crossfade) { if (player.getVolume() != base) player.setVolume(base); return; }
                 long d = player.getDuration(), p = player.getCurrentPosition();
-                float v = 1f;
+                float v = base;
                 if (d > 0) {
-                  if (player.hasNextMediaItem() && d - p < 2000) v = Math.max(0f, (d - p) / 2000f);
-                  else if (p < 2000) v = Math.min(1f, p / 2000f);
+                  if (player.hasNextMediaItem() && d - p < 2000) v = base * Math.max(0f, (d - p) / 2000f);
+                  else if (p < 2000) v = base * Math.min(1f, p / 2000f);
                 }
                 if (Math.abs(player.getVolume() - v) > 0.02f) player.setVolume(v);
               } catch (Exception e) {}
@@ -354,6 +385,7 @@ jobs:
               if (pushTick != null) { mainHandler.removeCallbacks(pushTick); pushTick = null; }
               if (session != null) { session.release(); session = null; }
               if (player != null) { player.release(); player = null; }
+              if (instance == this) instance = null;
               super.onDestroy();
             }
 
@@ -378,7 +410,11 @@ jobs:
               try {
                 JSONArray arr = new JSONArray();
                 Uri uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-                String[] proj = { MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID };
+                // La carpeta (RELATIVE_PATH) solo existe desde Android 10 (API 29).
+                boolean hasRel = Build.VERSION.SDK_INT >= 29;
+                String[] proj = hasRel
+                  ? new String[]{ MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.RELATIVE_PATH }
+                  : new String[]{ MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID };
                 String sel = MediaStore.Audio.Media.IS_MUSIC + "!=0";
                 Cursor c = ctx.getContentResolver().query(uri, proj, sel, null, MediaStore.Audio.Media.TITLE + " ASC");
                 if (c != null) {
@@ -387,6 +423,7 @@ jobs:
                   int iA = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
                   int iAl = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
                   int iAlId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID);
+                  int iRel = hasRel ? c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH) : -1;
                   while (c.moveToNext()) {
                     long id = c.getLong(iId);
                     JSONObject o = new JSONObject();
@@ -395,6 +432,9 @@ jobs:
                     o.put("artist", c.getString(iA) == null ? "Artista desconocido" : c.getString(iA));
                     o.put("album", c.getString(iAl) == null ? "" : c.getString(iAl));
                     o.put("albumId", c.getLong(iAlId));
+                    String folder = "";
+                    if (iRel >= 0) { String rp = c.getString(iRel); if (rp != null) folder = rp.replaceAll("/$", ""); }
+                    o.put("folder", folder);
                     o.put("uri", ContentUris.withAppendedId(uri, id).toString());
                     arr.put(o);
                   }
@@ -417,6 +457,7 @@ jobs:
             }
 
             public static void setQueue(JSONArray items, int index, boolean play) {
+              if (player == null && instance != null) instance.initPlayer();
               if (player == null) return;
               try {
                 List<MediaItem> list = new ArrayList<>();
@@ -546,23 +587,74 @@ jobs:
 
             @Override protected void onCreate(Bundle savedInstanceState) {
               super.onCreate(savedInstanceState);
-              MusicService.activity = this;
-              Intent svc = new Intent(this, MusicService.class);
-              ContextCompat.startForegroundService(this, svc);
-              requestPerms();
-              web = new WebView(this);
-              setContentView(web);
-              WebSettings s = web.getSettings();
-              s.setJavaScriptEnabled(true);
-              s.setDomStorageEnabled(true);
-              s.setAllowFileAccess(true);
-              s.setAllowContentAccess(true);
-              s.setMediaPlaybackRequiresUserGesture(false);
-              s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-              web.addJavascriptInterface(new MusicBridge(), "AndroidMusic");
-              web.setWebViewClient(new WebViewClient());
-              web.setWebChromeClient(new WebChromeClient());
-              loadApp();
+              try {
+                MusicService.activity = this;
+                requestPerms();
+                web = new WebView(this);
+                setContentView(web);
+                WebSettings s = web.getSettings();
+                s.setJavaScriptEnabled(true);
+                s.setDomStorageEnabled(true);
+                s.setAllowFileAccess(true);
+                s.setAllowContentAccess(true);
+                s.setMediaPlaybackRequiresUserGesture(false);
+                s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                web.addJavascriptInterface(new MusicBridge(), "AndroidMusic");
+                web.setWebViewClient(new WebViewClient());
+                web.setWebChromeClient(new WebChromeClient());
+                // El servicio se arranca DESPUÉS de tener la pantalla lista y con
+                // try/catch: si arrancar el servicio falla, la app igual abre y muestra
+                // la lista; la música se intenta arrancar de nuevo al darle play.
+                ensureService();
+                // Si el servicio falló al arrancar, avisar con un Toast para poder
+                // reportar el error. El servicio arranca en segundo plano, así que
+                // también se revisa un poco después.
+                if (MusicService.lastError != null) {
+                  android.widget.Toast.makeText(this, "Error del servicio: " + MusicService.lastError, android.widget.Toast.LENGTH_LONG).show();
+                }
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                  @Override public void run() {
+                    if (MusicService.lastError != null) {
+                      android.widget.Toast.makeText(MainActivity.this, "Error del servicio: " + MusicService.lastError, android.widget.Toast.LENGTH_LONG).show();
+                    }
+                  }
+                }, 1500);
+                loadApp();
+              } catch (Throwable t) {
+                // DIAGNÓSTICO: en vez de cerrarse sola, mostrar el error en pantalla
+                // para poder tomarle foto y saber qué falla al abrir.
+                showErrorScreen(t);
+              }
+            }
+
+            // Pantalla de error de diagnóstico: fondo negro, texto blanco con la
+            // clase del error, el mensaje y las primeras 8 líneas del stack.
+            private void showErrorScreen(Throwable t) {
+              try {
+                StringBuilder sb = new StringBuilder();
+                sb.append("Error al abrir:\n");
+                sb.append(t.getClass().getName());
+                if (t.getMessage() != null) sb.append(": ").append(t.getMessage());
+                sb.append("\n\n");
+                StackTraceElement[] st = t.getStackTrace();
+                for (int i = 0; i < st.length && i < 8; i++) sb.append(st[i].toString()).append("\n");
+                android.widget.TextView tv = new android.widget.TextView(this);
+                tv.setText(sb.toString());
+                tv.setTextColor(android.graphics.Color.WHITE);
+                tv.setBackgroundColor(android.graphics.Color.BLACK);
+                tv.setTextSize(15);
+                int pad = (int) (16 * getResources().getDisplayMetrics().density);
+                tv.setPadding(pad, pad, pad, pad);
+                setContentView(tv);
+              } catch (Throwable ignored) {}
+            }
+
+            // Arranca el servicio de música si aún no está. Solo se marca como
+            // arrancado si no lanzó excepción, para poder reintentarlo al darle play.
+            private boolean serviceStarted = false;
+            void ensureService() {
+              if (serviceStarted) return;
+              try { ContextCompat.startForegroundService(this, new Intent(this, MusicService.class)); serviceStarted = true; } catch (Exception e) {}
             }
 
             private void requestPerms() {
@@ -721,7 +813,33 @@ jobs:
                 } catch (Exception e) {}
                 return "{}";
               }
-              @JavascriptInterface public String play() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { if (MusicService.player != null) MusicService.player.play(); } }); return "{}"; }
+              // Volumen de 0 a 1 (lo guarda MusicService.volume para que el
+              // fundido de crossfade no lo devuelva a 1 cada medio segundo).
+              @JavascriptInterface public String setVolume(String json) {
+                try {
+                  final float v = (float) new JSONObject(json).optDouble("volume", 1);
+                  MusicService.mainHandler.post(new Runnable() { @Override public void run() {
+                    MusicService.volume = v;
+                    if (MusicService.player != null) MusicService.player.setVolume(v);
+                  }});
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Quitar una canción de la cola sin reiniciar la que suena.
+              @JavascriptInterface public String removeAt(String json) {
+                try {
+                  final int idx = new JSONObject(json).optInt("index", -1);
+                  MusicService.mainHandler.post(new Runnable() { @Override public void run() {
+                    if (MusicService.player == null || idx < 0 || idx >= MusicService.queue.size()) return;
+                    MusicService.queue.remove(idx);
+                    MusicService.player.removeMediaItem(idx);
+                    if (MusicService.currentIndex > idx) MusicService.currentIndex--;
+                    else if (MusicService.currentIndex == idx && MusicService.currentIndex >= MusicService.queue.size()) MusicService.currentIndex = MusicService.queue.size() - 1;
+                  }});
+                } catch (Exception e) {}
+                return "{}";
+              }
+              @JavascriptInterface public String play() { MainActivity.this.ensureService(); MusicService.mainHandler.post(new Runnable() { @Override public void run() { if (MusicService.player != null) MusicService.player.play(); } }); return "{}"; }
               @JavascriptInterface public String pause() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { if (MusicService.player != null) MusicService.player.pause(); } }); return "{}"; }
               @JavascriptInterface public String next() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { MusicService.doNext(); } }); return "{}"; }
               @JavascriptInterface public String prev() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { MusicService.doPrev(); } }); return "{}"; }
@@ -731,6 +849,7 @@ jobs:
                   final JSONArray items = o.getJSONArray("items");
                   final int idx = o.optInt("index", 0);
                   final boolean play = o.optBoolean("play", true);
+                  MainActivity.this.ensureService();
                   MusicService.mainHandler.post(new Runnable() { @Override public void run() { MusicService.setQueue(items, idx, play); } });
                 } catch (Exception e) {}
                 return "{}";
