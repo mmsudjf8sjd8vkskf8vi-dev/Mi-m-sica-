@@ -208,6 +208,10 @@ const IC={
 /* ---------- Datos ---------- */
 let songs=[], q=[], qi=-1, shuffle=false, repeat=0, vol=1;
 let lastDur=0,lastDurSong=null;
+/* Anti-parpadeo (v1.5): paint() se llamaba ~4 veces por segundo y cada vez
+   recreaba los SVG de play/pausa y reescribía la barrita, aunque nada hubiera
+   cambiado. Se guarda lo último pintado y solo se toca el DOM cuando cambia. */
+let lastPaint={sec:-1,pct:-1,dur:-1,paused:null,song:null};
 let data={fav:[]};
 try{data=JSON.parse(localStorage.getItem('mi-musica')||'null')||{fav:[]}}catch(e){}
 const save=()=>{try{localStorage.setItem('mi-musica',JSON.stringify({fav:data.fav}))}catch(e){}};
@@ -309,6 +313,7 @@ function fetchArt(s){
 function showTrack(){
   const s=q[qi];if(!s)return;
   lastDur=0;lastDurSong=s.id;
+  lastPaint={sec:-1,pct:-1,dur:-1,paused:null,song:null};
   $('#fTitle').textContent=s.title;$('#fArtist').textContent=s.artist;
   $('#fAlbum').textContent=s.album?('ÁLBUM • '+s.album.toUpperCase()):'';
   $('#mTitle').textContent=s.title+' — '+s.artist;
@@ -374,16 +379,32 @@ function paint(){
   let dur=a.duration||0, cur=a.currentTime||0;
   if(dur>0){lastDur=dur;lastDurSong=s?s.id:null}
   else if(s&&lastDurSong===s.id&&lastDur>0)dur=lastDur;
-  sk.max=Math.floor(dur);
-  if(document.activeElement!==sk)sk.value=Math.floor(cur);
-  sk.style.setProperty('--p',(dur?cur/dur*100:0)+'%');
-  $('#tCur').textContent=fmt(cur);
-  $('#tRem').textContent='-'+fmt(dur-cur);
-  $('#tTot').textContent=fmt(dur);
-  const ic=a.paused?IC.play:IC.pause;
-  $('#bPlay').innerHTML=ic;$('#mPlay').innerHTML=ic;
-  $$('#lib .row[data-i]').forEach(r=>r.classList.toggle('on',!!(s&&+r.dataset.i===songs.indexOf(s))));
-  if(s)$('#mini').style.display='flex';
+  const sec=Math.floor(cur), pct=dur?cur/dur*100:0;
+  /* Barrita: solo se toca cuando cambia el segundo o el % avanza de verdad.
+     Antes se reescribía max/value/gradiente 4 veces por segundo y el
+     circulito parpadeaba / se movía a tirones. */
+  if(Math.floor(dur)!==lastPaint.dur){sk.max=Math.floor(dur);lastPaint.dur=Math.floor(dur)}
+  if(sec!==lastPaint.sec){
+    lastPaint.sec=sec;
+    if(document.activeElement!==sk)sk.value=sec;
+    $('#tCur').textContent=fmt(cur);
+    $('#tRem').textContent='-'+fmt(dur-cur);
+    $('#tTot').textContent=fmt(dur);
+  }
+  if(Math.abs(pct-lastPaint.pct)>=0.2){lastPaint.pct=pct;sk.style.setProperty('--p',pct+'%')}
+  /* Botón play/pausa: solo se recrea el SVG cuando cambia de ▶ a ❚❚ o
+     al revés. Antes se recreaba 4 veces por segundo y el botón parpadeaba. */
+  if(a.paused!==lastPaint.paused){
+    lastPaint.paused=a.paused;
+    const ic=a.paused?IC.play:IC.pause;
+    $('#bPlay').innerHTML=ic;$('#mPlay').innerHTML=ic;
+  }
+  /* Lista: solo se revisa cuando cambia de canción. */
+  if(!s||s.id!==lastPaint.song){
+    lastPaint.song=s?s.id:null;
+    $$('#lib .row[data-i]').forEach(r=>r.classList.toggle('on',!!(s&&+r.dataset.i===songs.indexOf(s))));
+    if(s)$('#mini').style.display='flex';
+  }
 }
 a.ontimeupdate=paint;
 if(!NAT)a.onended=()=>next(true);
@@ -441,7 +462,9 @@ if(NAT){
     paint();
   };
   M.addListener('state',applyNat);
-  setInterval(()=>{if(q.length)M.state().then(applyNat).catch(()=>{})},500);
+  /* Sin setInterval: el servicio nativo ya manda el estado cada 500 ms
+     (pushTick). Pedirlo otra vez cada 500 ms duplicaba las llamadas a
+     paint() y era la mitad del parpadeo. */
 }
 if('mediaSession' in navigator){
   const m=navigator.mediaSession;
