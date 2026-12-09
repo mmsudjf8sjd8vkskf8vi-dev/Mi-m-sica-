@@ -70,8 +70,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 2
-              versionName '1.1'
+              versionCode 3
+              versionName '1.2'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -196,6 +196,7 @@ jobs:
               setKeepScreen: function (o) { return call('setKeepScreen', o); },
               setVolume: function (o) { return call('setVolume', o); },
               removeAt: function (o) { return call('removeAt', o); },
+              art: function (o) { return call('art', o); },
               addListener: function (ev, cb) {
                 if (ev === 'state') listeners.push(cb);
                 return Promise.resolve({ remove: function () {} });
@@ -564,10 +565,18 @@ jobs:
           package com.mimusica.app;
 
           import android.Manifest;
+          import android.content.ContentUris;
           import android.content.Intent;
           import android.content.pm.PackageManager;
+          import android.database.Cursor;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.media.MediaMetadataRetriever;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
+          import android.provider.MediaStore;
+          import android.util.Base64;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebChromeClient;
           import android.webkit.WebSettings;
@@ -579,6 +588,7 @@ jobs:
           import org.json.JSONArray;
           import org.json.JSONObject;
           import java.io.BufferedReader;
+          import java.io.ByteArrayOutputStream;
           import java.io.InputStream;
           import java.io.InputStreamReader;
 
@@ -666,6 +676,14 @@ jobs:
               if (need) ActivityCompat.requestPermissions(this, perms, 1);
             }
 
+            private static byte[] readAllBytes(InputStream in) throws Exception {
+              ByteArrayOutputStream b = new ByteArrayOutputStream();
+              byte[] buf = new byte[8192];
+              int n;
+              while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+              return b.toByteArray();
+            }
+
             private String readAsset(String name) throws Exception {
               InputStream in = getAssets().open(name);
               BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
@@ -710,6 +728,60 @@ jobs:
             public class MusicBridge {
               @JavascriptInterface public String scan() { return MusicService.scanJson(MainActivity.this); }
               @JavascriptInterface public String state() { return MusicService.stateJsonString(); }
+              // Foto de la canción: primero el arte guardado en MediaStore (albumart) y,
+              // si no hay, la foto incrustada dentro del archivo de audio
+              // (MediaMetadataRetriever). Devuelve {"data":"data:image/jpeg;base64,..."}
+              // o {"data":""} si no hay foto. Nunca lanza excepciones.
+              @JavascriptInterface public String art(String json) {
+                try {
+                  String mid = new JSONObject(json).optString("mid", "");
+                  if (mid.isEmpty()) return "{\"data\":\"\"}";
+                  long id;
+                  try { id = Long.parseLong(mid); } catch (Exception e) { return "{\"data\":\"\"}"; }
+                  byte[] bytes = null;
+                  // (a) Arte guardado en MediaStore: buscar el ALBUM_ID de la canción
+                  try {
+                    Cursor c = null;
+                    try {
+                      c = MainActivity.this.getContentResolver().query(
+                        ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                        new String[]{MediaStore.Audio.Media.ALBUM_ID}, null, null, null);
+                      if (c != null && c.moveToFirst()) {
+                        long albumId = c.getLong(0);
+                        Uri artUri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId);
+                        InputStream in = null;
+                        try {
+                          in = MainActivity.this.getContentResolver().openInputStream(artUri);
+                          if (in != null) bytes = readAllBytes(in);
+                        } finally { if (in != null) try { in.close(); } catch (Exception e) {} }
+                      }
+                    } finally { if (c != null) c.close(); }
+                  } catch (Exception e) {}
+                  // (b) Foto incrustada en el archivo de audio
+                  if (bytes == null || bytes.length == 0) {
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                      mmr.setDataSource(MainActivity.this, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id));
+                      bytes = mmr.getEmbeddedPicture();
+                    } catch (Exception e) {} finally { try { mmr.release(); } catch (Exception e) {} }
+                  }
+                  if (bytes == null || bytes.length == 0) return "{\"data\":\"\"}";
+                  Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                  if (bmp == null) return "{\"data\":\"\"}";
+                  Bitmap out = bmp;
+                  int max = Math.max(bmp.getWidth(), bmp.getHeight());
+                  if (max > 512) {
+                    float sc = 512f / max;
+                    out = Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * sc), Math.round(bmp.getHeight() * sc), true);
+                  }
+                  ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                  out.compress(Bitmap.CompressFormat.JPEG, 80, baos);
+                  if (out != bmp) out.recycle();
+                  bmp.recycle();
+                  String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                  return "{\"data\":\"data:image/jpeg;base64," + b64 + "\"}";
+                } catch (Throwable t) { return "{\"data\":\"\"}"; }
+              }
               // Descargar un adelanto (URL https) y guardarlo en la carpeta Música del teléfono.
               @JavascriptInterface public String download(String json) {
                 try {
