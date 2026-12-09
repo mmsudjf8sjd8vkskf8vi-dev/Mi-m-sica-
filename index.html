@@ -207,6 +207,7 @@ const IC={
 
 /* ---------- Datos ---------- */
 let songs=[], q=[], qi=-1, shuffle=false, repeat=0, vol=1;
+let lastDur=0,lastDurSong=null;
 let data={fav:[]};
 try{data=JSON.parse(localStorage.getItem('mi-musica')||'null')||{fav:[]}}catch(e){}
 const save=()=>{try{localStorage.setItem('mi-musica',JSON.stringify({fav:data.fav}))}catch(e){}};
@@ -284,12 +285,24 @@ function start(){
   showTrack();
 }
 function playFrom(ctx,i){q=ctx.slice();qi=i;start()}
+/* Foto de la canción: arte nativo (dentro del archivo) cuando MediaStore no lo tiene */
+function fetchArt(s){
+  if(!NAT||!M||!M.art)return Promise.resolve();
+  if(!s.artPromise){
+    s.artPromise=M.art({mid:s.mid}).then(r=>{
+      if(r&&r.data){s.cover=r.data;if(q[qi]===s){setArt($('#cover'),s);setArt($('#mArt'),s);$('#bg').style.background=`url(${s.cover}) center/cover`;}}
+    }).catch(()=>{});
+  }
+  return s.artPromise;
+}
 function showTrack(){
   const s=q[qi];if(!s)return;
+  lastDur=0;lastDurSong=s.id;
   $('#fTitle').textContent=s.title;$('#fArtist').textContent=s.artist;
   $('#fAlbum').textContent=s.album?('ÁLBUM • '+s.album.toUpperCase()):'';
   $('#mTitle').textContent=s.title+' — '+s.artist;
   setArt($('#cover'),s);setArt($('#mArt'),s);
+  fetchArt(s);
   $('#mini').style.display='flex';
   $('#bg').style.background=s.cover?`url(${s.cover}) center/cover`:'linear-gradient(135deg,#7c3aed,#9333ea)';
   if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.title,artist:s.artist,album:s.album,artwork:s.cover?[{src:s.cover}]:[]});
@@ -347,7 +360,9 @@ const sk=$('#seek');
 sk.addEventListener('input',()=>{a.currentTime=+sk.value;paint()});
 function paint(){
   const s=q[qi];
-  const dur=a.duration||0, cur=a.currentTime||0;
+  let dur=a.duration||0, cur=a.currentTime||0;
+  if(dur>0){lastDur=dur;lastDurSong=s?s.id:null}
+  else if(s&&lastDurSong===s.id&&lastDur>0)dur=lastDur;
   sk.max=Math.floor(dur);
   if(document.activeElement!==sk)sk.value=Math.floor(cur);
   sk.style.setProperty('--p',(dur?cur/dur*100:0)+'%');
@@ -420,8 +435,9 @@ if('mediaSession' in navigator){
   m.setActionHandler('previoustrack',prev);m.setActionHandler('nexttrack',()=>next(false));
 }
 /* ---------- Ver la foto de la canción ---------- */
-function openPhoto(){
+async function openPhoto(){
   const s=q[qi];if(!s)return;
+  if(!s.cover)await fetchArt(s);
   if(!s.cover){toast('Esta canción no tiene foto');return}
   $('#photoImg').src=s.cover;
   $('#photoCap').innerHTML='<b>'+esc(s.title)+'</b> <span>— '+esc(s.artist)+'</span>';
