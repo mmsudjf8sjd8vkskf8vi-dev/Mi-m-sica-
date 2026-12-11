@@ -70,8 +70,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 9
-              versionName '1.8'
+              versionCode 14
+              versionName '2.3'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -197,6 +197,7 @@ jobs:
               setVolume: function (o) { return call('setVolume', o); },
               removeAt: function (o) { return call('removeAt', o); },
               art: function (o) { return call('art', o); },
+              lyrics: function (o) { return call('lyrics', o); },
               addListener: function (ev, cb) {
                 if (ev === 'state') listeners.push(cb);
                 return Promise.resolve({ remove: function () {} });
@@ -260,6 +261,10 @@ jobs:
             public static Handler mainHandler = new Handler(Looper.getMainLooper());
             public static Runnable sleepRunnable;
             public static Runnable pushTick;
+            // Brillo RGB: nivel real de la música para la página.
+            public static Runnable levelTick;
+            public static android.media.audiofx.Visualizer visualizer;
+            public static float lastLevel = 0f;
             public static MainActivity activity;
             public static MusicService instance = null;
             // DIAGNÓSTICO: si onCreate falla, aquí queda el error para reportarlo.
@@ -272,7 +277,7 @@ jobs:
               try {
                 player = new ExoPlayer.Builder(this).build();
                 player.addListener(new Player.Listener() {
-                  @Override public void onIsPlayingChanged(boolean p) { updateNotification(); pushState(); }
+                  @Override public void onIsPlayingChanged(boolean p) { if (p) ensureVisualizer(); updateNotification(); pushState(); }
                   @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
                     if (player != null) currentIndex = player.getCurrentMediaItemIndex();
                     updateNotification(); pushState();
@@ -297,8 +302,13 @@ jobs:
                 initPlayer();
                 // Mandar la posición a la página cada medio segundo para que la
                 // barrita avance, aunque el temporizador de la página no dispare.
-                pushTick = new Runnable() { @Override public void run() { pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
+                pushTick = new Runnable() { @Override public void run() { ensureVisualizer(); pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
                 mainHandler.postDelayed(pushTick, 500);
+                // Nivel de audio para el brillo RGB: manda el volumen real
+                // de la música a la página cada 150 ms. Si el Visualizer no
+                // se puede crear en este teléfono, la página usa un pulso suave.
+                levelTick = new Runnable() { @Override public void run() { pushLevel(); mainHandler.postDelayed(levelTick, 150); } };
+                mainHandler.postDelayed(levelTick, 150);
               } catch (Throwable t) {
                 // DIAGNÓSTICO: guardar el error y NO relanzar; el servicio
                 // simplemente no arranca el reproductor, pero la app sigue abierta.
@@ -384,10 +394,44 @@ jobs:
 
             @Override public void onDestroy() {
               if (pushTick != null) { mainHandler.removeCallbacks(pushTick); pushTick = null; }
+              if (levelTick != null) { mainHandler.removeCallbacks(levelTick); levelTick = null; }
+              try { if (visualizer != null) { visualizer.setEnabled(false); visualizer.release(); visualizer = null; } } catch (Exception e) {}
               if (session != null) { session.release(); session = null; }
               if (player != null) { player.release(); player = null; }
               if (instance == this) instance = null;
               super.onDestroy();
+            }
+
+            public static void pushLevel() {
+              if (activity != null) activity.pushLevelToWeb(lastLevel);
+            }
+
+            // Visualizer sobre la sesión de audio del propio reproductor (no
+            // necesita permiso de micrófono: solo lee la salida de esta app).
+            // Da la forma de onda real; el RMS es el nivel que mueve el
+            // brillo RGB. Si algo falla, simplemente no hay nivel y la
+            // página respira suave sola.
+            public static void ensureVisualizer() {
+              try {
+                if (visualizer != null || player == null) return;
+                int sid = player.getAudioSessionId();
+                if (sid == 0) return;
+                android.media.audiofx.Visualizer v = new android.media.audiofx.Visualizer(sid);
+                v.setCaptureSize(android.media.audiofx.Visualizer.getCaptureSizeRange()[1]);
+                v.setDataCaptureListener(new android.media.audiofx.Visualizer.OnDataCaptureListener() {
+                  @Override public void onWaveFormDataCapture(android.media.audiofx.Visualizer vis, byte[] wf, int rate) {
+                    try {
+                      long sum = 0;
+                      for (byte b : wf) { int x = (b & 0xFF) - 128; sum += x * x; }
+                      float rms = (float) Math.sqrt(sum / (double) wf.length) / 128f;
+                      lastLevel = Math.min(1f, rms * 2.2f);
+                    } catch (Exception e) {}
+                  }
+                  @Override public void onFftDataCapture(android.media.audiofx.Visualizer vis, byte[] fft, int rate) {}
+                }, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, true, false);
+                v.setEnabled(true);
+                visualizer = v;
+              } catch (Exception e) { visualizer = null; }
             }
 
             public static void pushState() {
@@ -414,8 +458,8 @@ jobs:
                 // La carpeta (RELATIVE_PATH) solo existe desde Android 10 (API 29).
                 boolean hasRel = Build.VERSION.SDK_INT >= 29;
                 String[] proj = hasRel
-                  ? new String[]{ MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.RELATIVE_PATH }
-                  : new String[]{ MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID };
+                  ? new String[]{ MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.RELATIVE_PATH }
+                  : new String[]{ MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DATE_ADDED };
                 String sel = MediaStore.Audio.Media.IS_MUSIC + "!=0";
                 Cursor c = ctx.getContentResolver().query(uri, proj, sel, null, MediaStore.Audio.Media.TITLE + " ASC");
                 if (c != null) {
@@ -425,6 +469,7 @@ jobs:
                   int iAl = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
                   int iAlId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID);
                   int iRel = hasRel ? c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH) : -1;
+                  int iAdd = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED);
                   while (c.moveToNext()) {
                     long id = c.getLong(iId);
                     JSONObject o = new JSONObject();
@@ -433,6 +478,7 @@ jobs:
                     o.put("artist", c.getString(iA) == null ? "Artista desconocido" : c.getString(iA));
                     o.put("album", c.getString(iAl) == null ? "" : c.getString(iAl));
                     o.put("albumId", c.getLong(iAlId));
+                    o.put("added", c.getLong(iAdd));
                     String folder = "";
                     if (iRel >= 0) { String rp = c.getString(iRel); if (rp != null) folder = rp.replaceAll("/$", ""); }
                     o.put("folder", folder);
@@ -594,6 +640,9 @@ jobs:
 
           public class MainActivity extends AppCompatActivity {
             private WebView web;
+            // Aviso automático cuando se agrega (o borra) música: observa la
+            // base de datos de audio y avisa a la página para que se actualice sola.
+            private android.database.ContentObserver musicObserver;
 
             @Override protected void onCreate(Bundle savedInstanceState) {
               super.onCreate(savedInstanceState);
@@ -631,6 +680,7 @@ jobs:
                   }
                 }, 1500);
                 loadApp();
+                startMusicObserver();
               } catch (Throwable t) {
                 // DIAGNÓSTICO: en vez de cerrarse sola, mostrar el error en pantalla
                 // para poder tomarle foto y saber qué falla al abrir.
@@ -715,6 +765,83 @@ jobs:
               return b.toByteArray();
             }
 
+            // Letra incrustada (USLT) de un MP3 con etiqueta ID3v2. Solo se
+            // leen los primeros 1024 KB (la etiqueta va al inicio del
+            // archivo). Devuelve el texto o null si no hay letra.
+            private static String readId3Lyrics(InputStream in) {
+              try {
+                byte[] head = new byte[1024 * 1024];
+                int read = 0, n;
+                while (read < head.length && (n = in.read(head, read, head.length - read)) > 0) read += n;
+                if (read < 10) return null;
+                if (head[0] != 'I' || head[1] != 'D' || head[2] != '3') return null;
+                int ver = head[3] & 0xFF;
+                if (ver < 3 || ver > 4) return null;
+                int flags = head[5] & 0xFF;
+                int tagSize = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14) | ((head[8] & 0x7F) << 7) | (head[9] & 0x7F);
+                int tagEnd = 10 + tagSize;
+                if (tagEnd > read) tagEnd = read;
+                byte[] tag;
+                if ((flags & 0x80) != 0) {
+                  // Unsynchronisation: quitar el 0x00 que sigue a cada 0xFF.
+                  ByteArrayOutputStream b = new ByteArrayOutputStream();
+                  for (int i = 10; i < tagEnd; i++) {
+                    b.write(head[i]);
+                    if (head[i] == (byte) 0xFF && i + 1 < tagEnd && head[i + 1] == 0) i++;
+                  }
+                  tag = b.toByteArray();
+                } else {
+                  tag = java.util.Arrays.copyOfRange(head, 10, tagEnd);
+                }
+                int pos = 0;
+                if ((flags & 0x40) != 0) {
+                  // Extended header: saltarlo (su tamaño no incluye los 4 bytes del tamaño).
+                  if (tag.length < 4) return null;
+                  int ext;
+                  if (ver >= 4) ext = ((tag[0] & 0x7F) << 21) | ((tag[1] & 0x7F) << 14) | ((tag[2] & 0x7F) << 7) | (tag[3] & 0x7F);
+                  else ext = ((tag[0] & 0xFF) << 24) | ((tag[1] & 0xFF) << 16) | ((tag[2] & 0xFF) << 8) | (tag[3] & 0xFF);
+                  pos = 4 + ext;
+                  if (pos < 0 || pos > tag.length) return null;
+                }
+                while (pos + 10 <= tag.length) {
+                  String id = new String(tag, pos, 4, "ISO-8859-1");
+                  if (id.charAt(0) == 0) break;
+                  int size;
+                  if (ver >= 4) size = ((tag[pos + 4] & 0x7F) << 21) | ((tag[pos + 5] & 0x7F) << 14) | ((tag[pos + 6] & 0x7F) << 7) | (tag[pos + 7] & 0x7F);
+                  else size = ((tag[pos + 4] & 0xFF) << 24) | ((tag[pos + 5] & 0xFF) << 16) | ((tag[pos + 6] & 0xFF) << 8) | (tag[pos + 7] & 0xFF);
+                  int body = pos + 10;
+                  if (size < 0 || body + size > tag.length) break;
+                  if (size < 5) { pos = body + size; continue; }
+                  if (id.equals("USLT")) {
+                    int enc = tag[body] & 0xFF;
+                    int p = body + 1 + 3;
+                    if (enc == 0 || enc == 3) { while (p < body + size && tag[p] != 0) p++; p++; }
+                    else { while (p + 1 < body + size && !(tag[p] == 0 && tag[p + 1] == 0)) p += 2; p += 2; }
+                    if (p > body + size) return null;
+                    int len = body + size - p;
+                    if (len <= 0) return null;
+                    String txt;
+                    if (enc == 0) txt = new String(tag, p, len, "ISO-8859-1");
+                    else if (enc == 1) txt = decodeUtf16(tag, p, len);
+                    else if (enc == 2) txt = new String(tag, p, len, "UTF-16BE");
+                    else txt = new String(tag, p, len, "UTF-8");
+                    txt = txt.replace("\0", "").trim();
+                    return txt.isEmpty() ? null : txt;
+                  }
+                  pos = body + size;
+                }
+                return null;
+              } catch (Throwable t) { return null; }
+            }
+
+            private static String decodeUtf16(byte[] b, int off, int len) {
+              try {
+                if (len >= 2 && b[off] == (byte) 0xFF && b[off + 1] == (byte) 0xFE) return new String(b, off + 2, len - 2, "UTF-16LE");
+                if (len >= 2 && b[off] == (byte) 0xFE && b[off + 1] == (byte) 0xFF) return new String(b, off + 2, len - 2, "UTF-16BE");
+                return new String(b, off, len, "UTF-16LE");
+              } catch (Throwable t) { return ""; }
+            }
+
             private String readAsset(String name) throws Exception {
               InputStream in = getAssets().open(name);
               BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
@@ -744,12 +871,37 @@ jobs:
               runOnUiThread(new Runnable() { @Override public void run() { try { web.evaluateJavascript(js, null); } catch (Exception e) {} } });
             }
 
+            // Manda el nivel de audio (0..1) a la página para el brillo RGB.
+            public void pushLevelToWeb(final float v) {
+              if (web == null) return;
+              final String js = "window.dispatchAudioLevel&&window.dispatchAudioLevel(" + v + ")";
+              runOnUiThread(new Runnable() { @Override public void run() { try { web.evaluateJavascript(js, null); } catch (Exception e) {} } });
+            }
+
+            // Observa la música del teléfono: cuando se agrega o borra una
+            // canción, Android avisa y la página se actualiza sola.
+            private void startMusicObserver() {
+              try {
+                if (musicObserver != null) return;
+                musicObserver = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+                  @Override public void onChange(boolean selfChange) { notifyMusicAdded(); }
+                  @Override public void onChange(boolean selfChange, android.net.Uri uri) { notifyMusicAdded(); }
+                };
+                getContentResolver().registerContentObserver(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, musicObserver);
+              } catch (Exception e) {}
+            }
+            private void notifyMusicAdded() {
+              if (web == null) return;
+              runOnUiThread(new Runnable() { @Override public void run() { try { web.evaluateJavascript("window.dispatchMusicAdded&&window.dispatchMusicAdded()", null); } catch (Exception e) {} } });
+            }
+
             @Override public void onBackPressed() {
               if (web != null && web.canGoBack()) web.goBack();
               else super.onBackPressed();
             }
 
             @Override protected void onDestroy() {
+              try { if (musicObserver != null) { getContentResolver().unregisterContentObserver(musicObserver); musicObserver = null; } } catch (Exception e) {}
               if (MusicService.activity == this) MusicService.activity = null;
               // Si el usuario cerró la app con Atrás, la música se apaga también.
               if (isFinishing()) { stopService(new Intent(this, MusicService.class)); }
@@ -812,6 +964,28 @@ jobs:
                   String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
                   return "{\"data\":\"data:image/jpeg;base64," + b64 + "\"}";
                 } catch (Throwable t) { return "{\"data\":\"\"}"; }
+              }
+              // Letra guardada dentro del archivo de audio (ID3v2 USLT, el
+              // cuadro "LETRAS" de la lista). Devuelve {"lyrics":"..."} o
+              // {"lyrics":""} si el archivo no trae letra. Nunca lanza
+              // excepciones; si algo falla, la app busca la letra en línea.
+              @JavascriptInterface public String lyrics(String json) {
+                try {
+                  String mid = new JSONObject(json).optString("mid", "");
+                  if (mid.isEmpty()) return "{\"lyrics\":\"\"}";
+                  long id;
+                  try { id = Long.parseLong(mid); } catch (Exception e) { return "{\"lyrics\":\"\"}"; }
+                  Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
+                  InputStream in = null;
+                  try {
+                    in = MainActivity.this.getContentResolver().openInputStream(uri);
+                    if (in == null) return "{\"lyrics\":\"\"}";
+                    String lyr = readId3Lyrics(in);
+                    JSONObject o = new JSONObject();
+                    o.put("lyrics", lyr == null ? "" : lyr);
+                    return o.toString();
+                  } finally { if (in != null) try { in.close(); } catch (Exception e) {} }
+                } catch (Throwable t) { return "{\"lyrics\":\"\"}"; }
               }
               // Descargar un adelanto (URL https) y guardarlo en la carpeta Música del teléfono.
               @JavascriptInterface public String download(String json) {
