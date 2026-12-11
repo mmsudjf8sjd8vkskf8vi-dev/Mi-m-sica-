@@ -896,8 +896,18 @@ jobs:
             }
 
             @Override public void onBackPressed() {
-              if (web != null && web.canGoBack()) web.goBack();
-              else super.onBackPressed();
+              // Si el reproductor está abierto, Atrás solo baja la foto
+              // (vuelve a la lista, la música sigue); si no, lo de antes.
+              if (web != null) {
+                web.evaluateJavascript("window.__playerOpen?1:0", new android.webkit.ValueCallback<String>() {
+                  @Override public void onReceiveValue(String v) {
+                    if ("1".equals(v)) {
+                      web.evaluateJavascript("window.__closePlayer&&window.__closePlayer()", null);
+                    } else if (web.canGoBack()) web.goBack();
+                    else MainActivity.super.onBackPressed();
+                  }
+                });
+              } else super.onBackPressed();
             }
 
             @Override protected void onDestroy() {
@@ -1168,6 +1178,12 @@ jobs:
           }
           EOF
           echo "MainActivity.java written"
+
+      - name: Usar la llave fija para firmar (misma firma siempre)
+        run: |
+          mkdir -p ~/.android
+          cp debug.keystore ~/.android/debug.keystore
+          echo "Llave fija instalada"
 
       - name: Build APK (Gradle directo, sin wrapper)
         run: |
