@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 14
-              versionName '2.3'
+              versionCode 15
+              versionName '2.4'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -193,6 +193,7 @@ jobs:
               addEnd: function (o) { return call('addEnd', o); },
               download: function (o) { return call('download', o); },
               openUrl: function (o) { return call('openUrl', o); },
+              openBt: function (o) { return call('openBt', o); },
               share: function (o) { return call('share', o); },
               setEq: function (o) { return call('setEq', o); },
               setCrossfade: function (o) { return call('setCrossfade', o); },
@@ -230,7 +231,9 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.database.Cursor;
+          import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
+          import android.media.MediaMetadataRetriever;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Handler;
@@ -246,6 +249,7 @@ jobs:
           import androidx.media3.session.MediaSession;
           import org.json.JSONArray;
           import org.json.JSONObject;
+          import java.io.InputStream;
           import java.util.ArrayList;
           import java.util.List;
 
@@ -270,6 +274,9 @@ jobs:
             public static float lastLevel = 0f;
             public static MainActivity activity;
             public static MusicService instance = null;
+            // Foto en la notificación: caché de la portada de la canción actual.
+            public static long lastArtId = -1;
+            public static Bitmap lastArtBmp = null;
             // DIAGNÓSTICO: si onCreate falla, aquí queda el error para reportarlo.
             public static String lastError = null;
 
@@ -301,7 +308,7 @@ jobs:
                 // ExoPlayer/MediaSession puede tardar más en un teléfono lento y eso
                 // cerraba la app sola al abrirla. Si algo de abajo falla, la app igual
                 // sigue abierta (sin reproductor) y se reintenta al darle play.
-                try { startForeground(NOTIF_ID, buildNotification("Música", "Listo para sonar")); } catch (Exception e) {}
+                try { startForeground(NOTIF_ID, buildNotification("Música", "Listo para sonar", null)); } catch (Exception e) {}
                 initPlayer();
                 // Mandar la posición a la página cada medio segundo para que la
                 // barrita avance, aunque el temporizador de la página no dispare.
@@ -497,12 +504,17 @@ jobs:
             }
 
             public static MediaItem itemFromJson(JSONObject it) throws Exception {
+              MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                .setTitle(it.optString("title", "Sin título"))
+                .setArtist(it.optString("artist", ""));
+              // Portada para la pantalla de bloqueo: el arte del álbum en MediaStore.
+              long albumId = it.optLong("albumId", -1);
+              if (albumId > 0) {
+                mb.setArtworkUri(ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId));
+              }
               return new MediaItem.Builder()
                 .setUri(Uri.parse(it.getString("uri")))
-                .setMediaMetadata(new MediaMetadata.Builder()
-                  .setTitle(it.optString("title", "Sin título"))
-                  .setArtist(it.optString("artist", ""))
-                  .build())
+                .setMediaMetadata(mb.build())
                 .build();
             }
 
@@ -561,6 +573,53 @@ jobs:
               }
             }
 
+            // Foto de la canción para la notificación: primero el arte guardado
+            // en MediaStore y, si no hay, la foto incrustada en el archivo de
+            // audio. Devuelve el Bitmap (máx 512 px) o null si no hay foto.
+            // Nunca lanza excepciones; si algo falla, la notificación usa el ícono.
+            public static Bitmap artBitmapFor(Context ctx, long id) {
+              if (id == lastArtId && lastArtBmp != null && !lastArtBmp.isRecycled()) return lastArtBmp;
+              Bitmap bmp = null;
+              try {
+                Cursor c = null;
+                try {
+                  c = ctx.getContentResolver().query(
+                    ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                    new String[]{MediaStore.Audio.Media.ALBUM_ID}, null, null, null);
+                  if (c != null && c.moveToFirst()) {
+                    long albumId = c.getLong(0);
+                    Uri artUri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId);
+                    InputStream in = null;
+                    try {
+                      in = ctx.getContentResolver().openInputStream(artUri);
+                      if (in != null) bmp = BitmapFactory.decodeStream(in);
+                    } finally { if (in != null) try { in.close(); } catch (Exception e) {} }
+                  }
+                } finally { if (c != null) c.close(); }
+              } catch (Exception e) {}
+              if (bmp == null) {
+                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                try {
+                  mmr.setDataSource(ctx, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id));
+                  byte[] bytes = mmr.getEmbeddedPicture();
+                  if (bytes != null && bytes.length > 0) bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                } catch (Exception e) {} finally { try { mmr.release(); } catch (Exception e) {} }
+              }
+              if (bmp != null) {
+                int max = Math.max(bmp.getWidth(), bmp.getHeight());
+                if (max > 512) {
+                  float sc = 512f / max;
+                  Bitmap sc2 = Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * sc), Math.round(bmp.getHeight() * sc), true);
+                  bmp.recycle();
+                  bmp = sc2;
+                }
+              }
+              if (lastArtBmp != null && lastArtBmp != bmp) { try { lastArtBmp.recycle(); } catch (Exception e) {} }
+              lastArtId = id;
+              lastArtBmp = bmp;
+              return bmp;
+            }
+
             public static void updateNotificationStatic() {
               // llamado desde hilos de la UI; la instancia viva lo hace si existe
             }
@@ -569,10 +628,15 @@ jobs:
               if (player == null) return;
               String title = "Música", artist = "Listo para sonar";
               int idx = player.getCurrentMediaItemIndex();
+              Bitmap artBmp = null;
               if (idx >= 0 && idx < queue.size()) {
-                try { title = queue.get(idx).optString("title", title); artist = queue.get(idx).optString("artist", artist); } catch (Exception e) {}
+                try {
+                  title = queue.get(idx).optString("title", title); artist = queue.get(idx).optString("artist", artist);
+                  long sid = queue.get(idx).optLong("id", -1);
+                  if (sid > 0) artBmp = artBitmapFor(this, sid);
+                } catch (Exception e) {}
               }
-              Notification n = buildNotification(title, artist);
+              Notification n = buildNotification(title, artist, artBmp);
               NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
               if (nm != null) nm.notify(NOTIF_ID, n);
             }
@@ -584,11 +648,11 @@ jobs:
               return PendingIntent.getService(this, action.hashCode(), i, flags);
             }
 
-            private Notification buildNotification(String title, String artist) {
+            private Notification buildNotification(String title, String artist, Bitmap artBmp) {
               boolean playing = player != null && player.isPlaying();
               NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setLargeIcon(BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
+                .setLargeIcon(artBmp != null ? artBmp : BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
                 .setContentTitle(title)
                 .setContentText(artist)
                 .setOngoing(true)
@@ -1054,6 +1118,18 @@ jobs:
                       } catch (Exception e) {}
                     }});
                   }
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Abrir los Ajustes de Bluetooth para conectar una bocina o audífonos
+              // (AirPlay es solo de iPhone; en Android esto es lo equivalente).
+              @JavascriptInterface public String openBt(String json) {
+                try {
+                  runOnUiThread(new Runnable() { @Override public void run() {
+                    try {
+                      startActivity(new android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+                    } catch (Exception e) {}
+                  }});
                 } catch (Exception e) {}
                 return "{}";
               }
