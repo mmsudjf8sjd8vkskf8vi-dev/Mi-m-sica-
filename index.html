@@ -119,6 +119,8 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
 #lyrText{margin-top:10px;font-size:17px;line-height:1.55;color:#fff;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #lyrText.dim{color:var(--mut)}
 #lyrCard.open #lyrText{-webkit-line-clamp:unset;display:block}
+#lyrLine{position:sticky;bottom:14px;z-index:3;margin:24px 4px 10px;min-height:26px;text-align:center;font-size:17px;font-weight:600;line-height:1.4;color:#fff;text-shadow:0 0 16px rgba(148,163,184,.55);cursor:pointer}
+#lyrLine:empty{display:none}
 #lyrMore{margin-top:8px;font-size:13px;color:var(--mut);text-align:center}
 #qPanel{margin-top:26px}
 #qPanel h2{margin:0 0 4px}
@@ -184,6 +186,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
       <h2>Cola</h2>
       <div id="qList"></div>
     </div>
+    <div id="lyrLine"></div>
   </div>
 </div>
 
@@ -337,7 +340,7 @@ function render(){
 }
 $$('#tabs button').forEach(b=>b.onclick=()=>{
   if(b.dataset.t==='player'){openFull();return}
-  $('#full').classList.remove('open');
+  $('#full').classList.remove('open');window.__playerOpen=false;
   view={t:b.dataset.t};render();
 });
 /* La pastilla del dock: se desliza detrás del botón activo (Inicio,
@@ -497,8 +500,10 @@ $('#mPlay').onclick=e=>{e.stopPropagation();togglePlay()};
 $('#bNext').onclick=()=>next(false);
 $('#bPrev').onclick=prev;
 $('#mini').onclick=()=>openFull();
-$('#back').onclick=()=>{$('#full').classList.remove('open');$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===view.t));movePill()};
-function openFull(){$('#full').classList.add('open');$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==='player'));paint();movePill()}
+function closeFull(){$('#full').classList.remove('open');window.__playerOpen=false;$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===view.t));movePill()}
+window.__closePlayer=closeFull;window.__playerOpen=false;
+$('#back').onclick=()=>closeFull();
+function openFull(){$('#full').classList.add('open');window.__playerOpen=true;$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==='player'));paint();movePill()}
 function setShuffle(v){shuffle=v;if(NAT)M.shuffle({on:v});$('#bShuf .dot').hidden=!v;$('#bShuf').classList.toggle('on',v)}
 function setRep(m){repeat=m;if(NAT)M.repeat({mode:m});$('#bRep .dot').hidden=m===0;$('#bRep').classList.toggle('on',m>0)}
 $('#bShuf').onclick=()=>{setShuffle(!shuffle);toast(shuffle?'Aleatorio activado':'Aleatorio apagado')};
@@ -527,6 +532,7 @@ function paint(){
     $('#tCur').textContent=fmt(cur);
     $('#tRem').textContent='-'+fmt(dur-cur);
     $('#tTot').textContent=fmt(dur);
+    updateLyrLine(cur);
   }
   if(Math.abs(pct-lastPaint.pct)>=0.2){lastPaint.pct=pct;sk.style.setProperty('--p',pct+'%');const mp=document.querySelector('#mProg i');if(mp)mp.style.width=pct+'%'}
   /* Botón play/pausa: solo se recrea el SVG cuando cambia de ▶ a ❚❚ o
@@ -565,10 +571,36 @@ function rgbTick(t){
 requestAnimationFrame(rgbTick);
 
 /* ---------- Letra ---------- */
+/* ---------- Línea de letra sincronizada (tipo karaoke) ---------- */
+/* LRCLIB trae la letra con tiempos ([mm:ss.xx] línea). La línea que suena
+   se muestra abajo del reproductor y cambia sola con la música. Sin
+   tiempos no hay línea (la tarjeta LETRA sigue igual). */
+const syncCache={};
+let syncedLines=[], lastLyrLine=null;
+function parseLRC(lrc){
+  const out=[];
+  String(lrc||'').split('\n').forEach(ln=>{
+    const m=ln.match(/^\[(\d+):(\d+)(?:\.(\d+))?\]\s*(.*)$/);
+    if(!m)return;
+    const t=+m[1]*60+ +m[2]+(m[3]?+m[3]/Math.pow(10,m[3].length):0);
+    const txt=(m[4]||'').trim();
+    if(txt)out.push({t,txt});
+  });
+  return out.sort((x,y)=>x.t-y.t);
+}
+function updateLyrLine(cur){
+  const el=$('#lyrLine');if(!el)return;
+  let txt='';
+  if(syncedLines.length){
+    for(const ln of syncedLines){if(cur>=ln.t)txt=ln.txt;else break}
+  }
+  if(txt!==lastLyrLine){lastLyrLine=txt;el.textContent=txt}
+}
 const lyrCache={};
 async function loadLyr(s){
   const el=$('#lyrText');
   $('#lyrCard').classList.remove('open');
+  syncedLines=syncCache[s.id]||[];lastLyrLine=null;updateLyrLine(0);
   if(lyrCache[s.id]){el.textContent=lyrCache[s.id];el.classList.remove('dim');return}
   el.textContent='Buscando la letra…';el.classList.add('dim');
   /* Primero la letra guardada DENTRO del archivo (sin internet, la lee el
@@ -586,7 +618,8 @@ async function loadLyr(s){
   const ovh=fetch('https://api.lyrics.ovh/v1/'+encodeURIComponent(s.artist)+'/'+encodeURIComponent(s.title),{signal:ctl.signal}).then(r=>r.json()).then(j=>j.lyrics||null).catch(()=>null);
   const lrc=fetch('https://lrclib.net/api/search?track_name='+encodeURIComponent(s.title)+'&artist_name='+encodeURIComponent(s.artist),{signal:ctl.signal}).then(r=>r.ok?r.json():null).then(j=>{
     if(!Array.isArray(j))return null;
-    const hit=j.find(x=>x.plainLyrics||x.syncedLyrics)||null;
+    const hit=j.find(x=>x.syncedLyrics)||j.find(x=>x.plainLyrics)||null;
+    if(hit&&hit.syncedLyrics)syncCache[s.id]=parseLRC(hit.syncedLyrics);
     return hit?clean(hit.plainLyrics||hit.syncedLyrics):null;
   }).catch(()=>null);
   try{
@@ -595,7 +628,7 @@ async function loadLyr(s){
       new Promise(res=>setTimeout(()=>res(null),8000))
     ]);
     clearTimeout(t);
-    if(lyrics){lyrCache[s.id]=lyrics;if(q[qi]===s){el.textContent=lyrics;el.classList.remove('dim')}}
+    if(lyrics){lyrCache[s.id]=lyrics;if(q[qi]===s){el.textContent=lyrics;el.classList.remove('dim');syncedLines=syncCache[s.id]||[];lastLyrLine=null;updateLyrLine(a.currentTime||0)}}
     else if(q[qi]===s){el.textContent='No hay letra para esta canción';el.classList.add('dim')}
   }catch(e){
     clearTimeout(t);
@@ -606,6 +639,7 @@ $('#lyrCard').onclick=()=>{
   $('#lyrCard').classList.toggle('open');
   $('#lyrMore').textContent=$('#lyrCard').classList.contains('open')?'Toca para ver menos':'Toca para verla completa';
 };
+$('#lyrLine').onclick=()=>{const c=$('#lyrCard');c.classList.add('open');c.scrollIntoView({behavior:'smooth',block:'nearest'})};
 function showPanel(p){
   $('#lyrCard').hidden=p==='q';$('#qPanel').hidden=p!=='q';
   $('#bLetra').classList.toggle('on',p==='l');$('#bCola').classList.toggle('on',p==='q');
@@ -655,6 +689,29 @@ async function openPhoto(){
 }
 function closePhoto(){$('#photoView').hidden=true}
 $('#cover').onclick=openPhoto;
+/* Bajar la foto con el dedo: arrastrar la portada hacia abajo cierra el
+   reproductor (como en Lark). Si no se baja lo suficiente, vuelve sola.
+   Un toque normal (sin arrastrar) sigue abriendo la foto grande. */
+(function(){
+  const cv=$('#cover'), fl=$('#full');
+  let sy=0, sx=0, dy=0, t0=0, dragging=false;
+  cv.addEventListener('touchstart', e=>{
+    if(fl.scrollTop>0)return;
+    const t=e.touches[0];sy=t.clientY;sx=t.clientX;dy=0;t0=Date.now();dragging=false;
+  },{passive:true});
+  cv.addEventListener('touchmove', e=>{
+    const t=e.touches[0], ddy=t.clientY-sy, ddx=t.clientX-sx;
+    if(!dragging&&ddy>12&&Math.abs(ddy)>Math.abs(ddx)&&fl.scrollTop<=0){dragging=true;fl.style.transition='none'}
+    if(dragging){e.preventDefault();dy=Math.max(0,ddy);fl.style.transform='translateY('+dy+'px)'}
+  },{passive:false});
+  cv.addEventListener('touchend', ()=>{
+    if(!dragging)return;
+    dragging=false;
+    const v=dy/Math.max(1,Date.now()-t0);
+    fl.style.transition='';fl.style.transform='';
+    if(dy>120||v>0.6)closeFull();
+  },{passive:true});
+})();
 $('#photoClose').onclick=closePhoto;
 $('#photoView').onclick=e=>{if(e.target.id==='photoView'||e.target.id==='photoImg')closePhoto()};
 
