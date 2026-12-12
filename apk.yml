@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 21
-              versionName '2.10'
+              versionCode 22
+              versionName '2.11'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -261,7 +261,7 @@ jobs:
           import java.util.List;
 
           public class MusicService extends Service {
-            public static final String CHANNEL = "music";
+            public static final String CHANNEL = "music_bg";
             public static final int NOTIF_ID = 1;
             public static final String ACTION_TOGGLE = "com.mimusica.app.TOGGLE";
             public static final String ACTION_NEXT = "com.mimusica.app.NEXT";
@@ -583,10 +583,17 @@ jobs:
               mainHandler.postDelayed(sleepRunnable, ms);
             }
 
+            // Canal 2.11: IMPORTANCE_MIN y silencioso. Android NO baja la
+            // importancia de un canal que ya existe en el teléfono, por eso el
+            // id es nuevo ("music_bg"): así se crea un canal nuevo con la
+            // importancia mínima y el canal viejo ("music") queda sin uso.
             private void createChannel() {
               if (Build.VERSION.SDK_INT >= 26) {
-                NotificationChannel ch = new NotificationChannel(CHANNEL, "Música", NotificationManager.IMPORTANCE_LOW);
-                ch.setDescription("Reproducción de música");
+                NotificationChannel ch = new NotificationChannel(CHANNEL, "Música en segundo plano", NotificationManager.IMPORTANCE_MIN);
+                ch.setDescription("Mantiene la música sonando en segundo plano");
+                ch.setShowBadge(false);
+                ch.setSound(null, null);
+                ch.enableVibration(false);
                 NotificationManager nm = getSystemService(NotificationManager.class);
                 if (nm != null) nm.createNotificationChannel(ch);
               }
@@ -825,23 +832,32 @@ jobs:
               return NOVA;
             }
 
+            // 2.11: notificación de primer plano MÍNIMA. Android exige que un
+            // servicio en primer plano tenga una notificación, no se puede
+            // quitar al 100%: esta es lo más discreta que permite el sistema
+            // (sin MediaStyle, sin portada grande, sin botones y sin color,
+            // prioridad mínima, silenciosa, sin insignia y oculta en la
+            // pantalla de bloqueo), para que NO aparezca como una segunda
+            // tarjeta de música bajo "Notificaciones". La tarjeta de arriba
+            // (la del teléfono) la dibuja el sistema desde la MediaSession
+            // de Media3, que sigue activa con título, artista y el artwork
+            // teñido de la 2.10; sus controles de play/pausa/siguiente
+            // siguen funcionando y la música sigue sonando con la pantalla
+            // apagada. Los parámetros se conservan para no tocar las
+            // llamadas de onCreate/updateNotification, pero ya no se usan
+            // para pintar ninguna tarjeta.
             private Notification buildNotification(String title, String artist, Bitmap artBmp) {
-              boolean playing = player != null && player.isPlaying();
               NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setLargeIcon(artBmp != null ? artBmp : BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
-                .setColor(notificationColor(artBmp))
-                .setColorized(true)
-                .setContentTitle(title)
-                .setContentText(artist)
+                .setContentTitle("Nova Música")
+                .setContentText("Reproduciendo en segundo plano")
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .addAction(android.R.drawable.ic_media_previous, "Anterior", actionIntent(ACTION_PREV))
-                .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pausa" : "Reproducir", actionIntent(ACTION_TOGGLE))
-                .addAction(android.R.drawable.ic_media_next, "Siguiente", actionIntent(ACTION_NEXT))
-                .setStyle(new androidx.media.app.NotificationCompat.MediaStyle().setShowActionsInCompactView(0, 1, 2));
-              // Sin setMediaSession(session.getToken()): MediaStyle pide un
-              // MediaSessionCompat.Token y session es Media3, no compila.
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setShowWhen(false)
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET);
               Intent open = new Intent(this, MainActivity.class);
               int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
               b.setContentIntent(PendingIntent.getActivity(this, 0, open, flags));
