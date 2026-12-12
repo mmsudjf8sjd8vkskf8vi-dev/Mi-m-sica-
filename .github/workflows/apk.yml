@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 28
-              versionName '2.17'
+              versionCode 29
+              versionName '2.18'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -318,30 +318,43 @@ jobs:
               }
             }
 
-            // calcula el nivel y 3 energías (graves / medios / agudos). El
-            // audio pasa intacto a la salida: el sonido no cambia.
-            // - Graves: RMS de la media móvil (pasa-bajos) — el golpe del bombo.
-            // - Medios: RMS general de la señal.
-            // - Agudos: RMS de la primera diferencia (pasa-altos).
-            // Las 3 se expanden a 8 bandas (0-2 graves, 3-5 medios, 6-7 agudos).
-            // La frecuencia de muestreo se lee de configure(), nunca se asume
-            // 44100: con la velocidad de reproducción cambiada sigue valiendo.
+            // 2.18: FFT REAL de 512 puntos sobre el PCM que ExoPlayer
+            // reproduce. En 2.17 solo había 3 aproximaciones (media móvil,
+            // RMS general, primera diferencia) expandidas a 8 bandas, así
+            // que todas las barras se movían casi igual y demasiado suave.
+            // Ahora cada banda es la magnitud real de su rango de
+            // frecuencias (~60 Hz, 120, 250, 500, 1k, 2k, 4k, 8k Hz), con
+            // ventana de Hann y escala logarítmica, así cada barra baila
+            // con su propia frecuencia. El audio pasa intacto a la salida:
+            // el sonido no cambia. La frecuencia de muestreo se lee de
+            // configure(), nunca se asume 44100: con la velocidad de
+            // reproducción cambiada sigue valiendo.
             static class LevelAudioProcessor implements AudioProcessor {
               private AudioProcessor.AudioFormat inputFormat = AudioProcessor.AudioFormat.NOT_SET;
               private ByteBuffer outputBuffer = AudioProcessor.EMPTY_BUFFER;
               private boolean inputEnded = false;
               private int channels = 2;
-              private double prevMono = 0;
+              private int sampleRate = 44100;
               private double smoothLevel = 0;
-              private double smoothBass = 0;
-              private double smoothMid = 0;
-              private double smoothTreble = 0;
+              private double[] smoothBands = new double[8];
               private long lastAnalyzeAt = 0;
+              // Ventana FFT de 512 muestras mono (con ventana de Hann).
+              private static final int FFT_N = 512;
+              private double[] fftRe = new double[FFT_N];
+              private double[] fftIm = new double[FFT_N];
+              private int fftPos = 0;
+              // Las 8 bandas se definen por grupos de bins FFT (logarítmicos):
+              // con 512 puntos a 44.1 kHz cada bin mide ~86 Hz, así que bordes
+              // en Hz caerían entre bins y dejarían bandas vacías. Los grupos
+              // son ~86-172, 258-344, 430-602, 688-1033, 1119-1722, 1808-2927,
+              // 3013-5166 y 5252-11025 Hz (graves a agudos).
 
               @Override
               public AudioProcessor.AudioFormat configure(AudioProcessor.AudioFormat inputAudioFormat) throws AudioProcessor.UnhandledAudioFormatException {
                 channels = Math.max(1, inputAudioFormat.channelCount);
-                prevMono = 0;
+                sampleRate = inputAudioFormat.sampleRate > 0 ? inputAudioFormat.sampleRate : 44100;
+                fftPos = 0;
+                smoothBands = new double[8];
                 // Solo PCM 16-bit y PCM flotante; cualquier otro formato se
                 // deja pasar sin analizar (procesador inactivo).
                 if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT
@@ -378,7 +391,7 @@ jobs:
                 int frames = src.remaining() / frameBytes;
                 if (frames == 0) return;
                 src.order(ByteOrder.LITTLE_ENDIAN);
-                double sumSq = 0, bassSq = 0, trebleSq = 0;
+                double sumSq = 0;
                 for (int f = 0; f < frames; f++) {
                   double mono = 0;
                   for (int c = 0; c < channels; c++) {
@@ -386,38 +399,85 @@ jobs:
                     mono += v;
                   }
                   mono /= channels;
-                  double avg = 0.5 * (mono + prevMono);
-                  double diff = mono - prevMono;
-                  prevMono = mono;
                   sumSq += mono * mono;
-                  bassSq += avg * avg;
-                  trebleSq += diff * diff;
+                  // Ventana de Hann sobre la muestra mono.
+                  double w = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * fftPos / (FFT_N - 1)));
+                  fftRe[fftPos] = mono * w;
+                  fftIm[fftPos] = 0;
+                  fftPos++;
+                  if (fftPos >= FFT_N) { runFftBands(); fftPos = 0; }
                 }
                 double rms = Math.sqrt(sumSq / frames);
-                double bass = Math.sqrt(bassSq / frames);
-                double treble = Math.sqrt(trebleSq / frames) * 0.5;
                 double instLevel = Math.min(1.0, rms * 2.2);
-                double instBass = Math.min(1.0, bass * 2.2);
-                double instTreble = Math.min(1.0, treble * 2.2);
-                // Ataque instantáneo, caída lenta (vida media ~120 ms).
+                // Ataque instantáneo, caída rápida (vida media ~40 ms): el
+                // golpe pega fuerte y baja rápido, no se queda flotando.
                 long now = android.os.SystemClock.elapsedRealtime();
-                double decay = (lastAnalyzeAt == 0) ? 0 : Math.pow(0.5, (now - lastAnalyzeAt) / 120.0);
+                double decay = (lastAnalyzeAt == 0) ? 0 : Math.pow(0.5, (now - lastAnalyzeAt) / 40.0);
                 lastAnalyzeAt = now;
                 smoothLevel = Math.max(instLevel, smoothLevel * decay);
-                smoothBass = Math.max(instBass, smoothBass * decay);
-                smoothMid = Math.max(instLevel, smoothMid * decay);
-                smoothTreble = Math.max(instTreble, smoothTreble * decay);
                 lastLevel = (float) smoothLevel;
-                float[] bands = new float[8];
-                bands[0] = (float) Math.min(1.0, smoothBass * 1.2);
-                bands[1] = (float) (smoothBass * 0.95);
-                bands[2] = (float) (smoothBass * 0.75);
-                bands[3] = (float) (smoothMid * 0.9);
-                bands[4] = (float) (smoothMid * 0.8);
-                bands[5] = (float) (smoothMid * 0.7);
-                bands[6] = (float) (smoothTreble * 0.85);
-                bands[7] = (float) (smoothTreble * 0.65);
-                lastFft = bands;
+              }
+
+              // FFT radix-2 iterativa (Cooley-Tukey) de 512 puntos, in situ.
+              private void fft(double[] re, double[] im) {
+                int n = re.length;
+                for (int i = 1, j = 0; i < n; i++) {
+                  int bit = n >> 1;
+                  for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+                  j ^= bit;
+                  if (i < j) {
+                    double t = re[i]; re[i] = re[j]; re[j] = t;
+                    t = im[i]; im[i] = im[j]; im[j] = t;
+                  }
+                }
+                for (int len = 2; len <= n; len <<= 1) {
+                  double ang = -2.0 * Math.PI / len;
+                  double wr = Math.cos(ang), wi = Math.sin(ang);
+                  for (int i = 0; i < n; i += len) {
+                    double cwr = 1, cwi = 0;
+                    for (int k = 0; k < len / 2; k++) {
+                      int u = i + k, v = i + k + len / 2;
+                      double vr = re[v] * cwr - im[v] * cwi;
+                      double vi = re[v] * cwi + im[v] * cwr;
+                      re[v] = re[u] - vr; im[v] = im[u] - vi;
+                      re[u] += vr; im[u] += vi;
+                      double nwr = cwr * wr - cwi * wi;
+                      cwi = cwr * wi + cwi * wr;
+                      cwr = nwr;
+                    }
+                  }
+                }
+              }
+
+              // Corre la FFT sobre la ventana llena y saca las 8 bandas reales.
+              // Grupos de bins por banda (ver comentario de arriba).
+              private static final int[] BAND_LO = {1, 3, 5, 8, 13, 21, 35, 61};
+              private static final int[] BAND_HI = {3, 5, 8, 13, 21, 35, 61, 129};
+
+              private void runFftBands() {
+                try {
+                  fft(fftRe, fftIm);
+                  // Una senoide a fondo de escala da magnitud ~N/4 con Hann.
+                  double norm = FFT_N / 4.0;
+                  long now = android.os.SystemClock.elapsedRealtime();
+                  double decay = (lastAnalyzeAt == 0) ? 0 : Math.pow(0.5, (now - lastAnalyzeAt) / 40.0);
+                  float[] bands = new float[8];
+                  for (int b = 0; b < 8; b++) {
+                    // Máximo (no promedio): promediar diluye el pico entre
+                    // muchos bins vacíos y todas las bandas se ven iguales.
+                    double peak = 0;
+                    for (int k = BAND_LO[b]; k < BAND_HI[b] && k < FFT_N / 2; k++) {
+                      double m = Math.sqrt(fftRe[k] * fftRe[k] + fftIm[k] * fftIm[k]) / norm;
+                      if (m > peak) peak = m;
+                    }
+                    // Compresión logarítmica (raíz) para que los graves no
+                    // aplasten a los agudos y cada banda se vea moverse.
+                    double inst = Math.min(1.0, Math.sqrt(Math.max(0, peak)));
+                    smoothBands[b] = Math.max(inst, smoothBands[b] * decay);
+                    bands[b] = (float) smoothBands[b];
+                  }
+                  lastFft = bands;
+                } catch (Exception e) {}
               }
 
               @Override
@@ -437,8 +497,8 @@ jobs:
               public void flush() {
                 outputBuffer = AudioProcessor.EMPTY_BUFFER;
                 inputEnded = false;
-                prevMono = 0;
-                smoothLevel = 0; smoothBass = 0; smoothMid = 0; smoothTreble = 0;
+                fftPos = 0;
+                smoothLevel = 0; smoothBands = new double[8];
                 lastLevel = 0f;
                 lastFft = new float[8];
               }
