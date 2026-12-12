@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 32
-              versionName '2.21'
+              versionCode 33
+              versionName '2.22'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -582,11 +582,11 @@ jobs:
                 mainHandler.postDelayed(pushTick, 500);
                 // Nivel de audio para el brillo RGB y el visualizador:
                 // manda el nivel y las bandas que calcula LevelAudioProcessor
-                // a la página cada 80 ms para que el visualizador vaya al
+                // a la página cada 50 ms para que el visualizador vaya al
                 // ritmo (2.17: antes venían del Visualizer, que en este
                 // teléfono devolvía todo ceros).
-                levelTick = new Runnable() { @Override public void run() { pushLevel(); mainHandler.postDelayed(levelTick, 80); } };
-                mainHandler.postDelayed(levelTick, 80);
+                levelTick = new Runnable() { @Override public void run() { pushLevel(); mainHandler.postDelayed(levelTick, 50); } };
+                mainHandler.postDelayed(levelTick, 50);
               } catch (Throwable t) {
                 // DIAGNÓSTICO: guardar el error y NO relanzar; el servicio
                 // simplemente no arranca el reproductor, pero la app sigue abierta.
