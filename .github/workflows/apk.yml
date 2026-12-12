@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 31
-              versionName '2.20'
+              versionCode 32
+              versionName '2.21'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -295,7 +295,7 @@ jobs:
             // Ahora las calcula LevelAudioProcessor, que lee el PCM real que
             // ExoPlayer está reproduciendo. Si se escucha la música, el
             // visualizador TIENE que verla.
-            public static float[] lastFft = new float[8];
+            public static float[] lastFft = new float[48];
             public static float maxFft() { float m = 0; for (float b : lastFft) if (b > m) m = b; return m; }
 
             // 2.17: AudioProcessor que lee el PCM que ExoPlayer reproduce y
@@ -506,9 +506,9 @@ jobs:
                 outputBuffer = AudioProcessor.EMPTY_BUFFER;
                 inputEnded = false;
                 fftPos = 0;
-                smoothLevel = 0; smoothBands = new double[8];
+                smoothLevel = 0; smoothBands = new double[48];
                 lastLevel = 0f;
-                lastFft = new float[8];
+                lastFft = new float[48];
               }
 
               @Override
