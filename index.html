@@ -499,7 +499,7 @@ function render(){
   }
   else if(view.t==='profile'){
     lib.innerHTML=`<h1>Perfil</h1>
-      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.14</span></div></div>
+      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.15</span></div></div>
       <h2>Tu música</h2>
       <div class="stats"><div class="stat"><b>${songs.length}</b><span>Canciones</span></div><div class="stat"><b>${data.fav.length}</b><span>Favoritas</span></div></div>
       <h2>Tema de color</h2>
@@ -704,7 +704,7 @@ $('#mCola').onclick=()=>{$('#menu').hidden=true;showPanel('q');};
 /* 2.14: visualizador AL RITMO. Web: AnalyserNode real del <audio>
    (frecuencias de verdad, graves = golpe). Teléfono: nivel nativo
    con ataque rápido / caída lenta + detección de golpe (beat). */
-let AC=null, analyser=null, freqBytes=null, vizFreq=new Array(32).fill(0);
+let AC=null, analyser=null, freqBytes=null, vizFreq=new Array(32).fill(0), hasFft=false;
 let beatAvg=0, beatPulse=0, lastBeatAt=0, beatArmed=true;
 function ensureAnalyser(){
   if(NAT||AC)return;
@@ -1000,11 +1000,26 @@ function applyGlass(on){
 applyGlass(glassOn);
 
 /* ---------- Brillo RGB al ritmo de la música ---------- */
-/* 2.14: el nivel va AL RITMO. Web: AnalyserNode real. Teléfono: el
-   nivel nativo llega cada 80 ms (Visualizer sobre el reproductor);
-   aquí se le da ataque rápido / caída lenta y se detecta el golpe. */
+/* 2.15: el nivel va AL RITMO. Web: AnalyserNode real. Teléfono: bandas
+   FFT reales (dispatchAudioFFT, 8 bandas) + nivel RMS cada 80 ms;
+   ataque inmediato, caída lenta, y golpe con umbral bajo. */
 let targetLevel=0, level=0, rgbHue=0, lastLevelAt=0, hasReal=false;
 window.dispatchAudioLevel=v=>{targetLevel=Math.max(0,Math.min(1,+v||0));lastLevelAt=Date.now();hasReal=true};
+/* 2.15: bandas de frecuencia REALES del teléfono (FFT nativa, 8 bandas).
+   Cada banda llena 4 de los 32 bins, con una pequeña variación fija por
+   bin (no depende del tiempo: el movimiento viene solo de la música). */
+window.dispatchAudioFFT=arr=>{try{
+  if(!arr||!arr.length)return;
+  for(let i=0;i<32;i++){
+    const b=Math.max(0,Math.min(1,+arr[Math.min(7,Math.floor(i/4))]||0));
+    const v=b*(0.9+0.1*(1+Math.sin(i*1.7))/2);
+    vizFreq[i]+=(v-vizFreq[i])*0.8;
+  }
+  let s=0,m=0;
+  for(let k=0;k<arr.length;k++){const b=Math.max(0,Math.min(1,+arr[k]||0));s+=b;if(b>m)m=b;}
+  targetLevel=Math.max(0,Math.min(1,Math.max(m*0.9,s/arr.length)));
+  lastLevelAt=Date.now();hasReal=true;hasFft=true;
+}catch(e){}};
 function rgbTick(t){
   const now=Date.now();
   /* Web: frecuencias reales del AnalyserNode (graves = golpe). */
@@ -1013,7 +1028,7 @@ function rgbTick(t){
       analyser.getByteFrequencyData(freqBytes);
       let bass=0;for(let i=0;i<6;i++)bass+=freqBytes[i]/255;bass/=6;
       targetLevel=bass;hasReal=true;lastLevelAt=now;
-      for(let i=0;i<32;i++){const v=freqBytes[Math.floor(i/32*freqBytes.length)]/255;vizFreq[i]+=(v-vizFreq[i])*0.5;}
+      for(let i=0;i<32;i++){const v=freqBytes[Math.floor(i/32*freqBytes.length)]/255;vizFreq[i]+=(v-vizFreq[i])*0.8;}
     }catch(e){}
   }else if(!NAT&&!a.paused&&!hasReal){
     /* Web sin analyser aún: respiración suave hasta que arranque. */
@@ -1021,20 +1036,20 @@ function rgbTick(t){
   }
   /* En pausa el visualizador se aplana (no sigue respirando). */
   if(a.paused){targetLevel=0.02;for(let i=0;i<32;i++)vizFreq[i]*=0.9;}
-  /* Ataque rápido (el golpe sube de inmediato), caída lenta. */
-  level+=(targetLevel-level)*(targetLevel>level?0.75:0.06);
+  /* Ataque inmediato (el golpe sube al instante), caída lenta. */
+  level+=(targetLevel-level)*(targetLevel>level?1.0:0.06);
   if(level<0.02&&a.paused)level=0.02;
-  /* Teléfono: sintetiza bins a partir del nivel para que las barras
-     también se muevan al ritmo aunque no haya frecuencias reales. */
-  if(NAT&&!a.paused){
-    for(let i=0;i<32;i++){const shape=0.45+0.55*Math.abs(Math.sin(i*0.9+t/300));const v=Math.min(1,level*shape*(1+0.5*beatPulse));vizFreq[i]+=(v-vizFreq[i])*0.4;}
+  /* Teléfono: sin FFT todavía, las barras siguen el nivel crudo (planas,
+     pero pulsando con la música). Nunca una onda seno con el tiempo. */
+  if(NAT&&!a.paused&&!hasFft){
+    for(let i=0;i<32;i++){vizFreq[i]+=(level-vizFreq[i])*0.8;}
   }
   /* Detección de golpe: el nivel salta por encima de su promedio.
      Solo se dispara al cruzar el umbral (beatArmed), no mientras el
      nivel se mantiene alto, para que cada golpe pulse una sola vez. */
-  beatAvg+=(level-beatAvg)*0.02;
+  beatAvg+=(level-beatAvg)*0.003;
   if(level<beatAvg+0.05)beatArmed=true;
-  if(beatArmed&&!a.paused&&level>beatAvg+0.15&&now-lastBeatAt>180){beatPulse=1;lastBeatAt=now;beatArmed=false;}
+  if(beatArmed&&!a.paused&&level>beatAvg+0.08&&now-lastBeatAt>180){beatPulse=1;lastBeatAt=now;beatArmed=false;}
   beatPulse*=0.90;
   rgbHue=(THEMES[themeName]?THEMES[themeName].hue:0);
   const r=document.documentElement.style;
