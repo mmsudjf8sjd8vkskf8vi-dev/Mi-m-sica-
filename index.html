@@ -502,7 +502,7 @@ function render(){
   }
   else if(view.t==='profile'){
     lib.innerHTML=`<h1>Perfil</h1>
-      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.20</span></div></div>
+      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.21</span></div></div>
       <h2>Tu música</h2>
       <div class="stats"><div class="stat"><b>${songs.length}</b><span>Canciones</span></div><div class="stat"><b>${data.fav.length}</b><span>Favoritas</span></div></div>
       <h2>Tema de color</h2>
@@ -724,10 +724,16 @@ function ensureAnalyser(){
 if(!NAT){try{const el=$('#a');el.addEventListener('play',()=>{ensureAnalyser();if(AC&&AC.state==='suspended')AC.resume().catch(()=>{})})}catch(e){}}
 const VIZ_STYLES=['armonia','rebote','ascenso','flujo'];
 let vizOn=true, vizStyle='rebote';
-try{vizOn=localStorage.getItem('mi-musica-viz')!=='0';vizStyle=localStorage.getItem('mi-musica-viz-style')||'rebote';
-/* 2.20: una sola vez, Rebote como en el video aunque un estilo viejo
-   haya quedado guardado; despues manda lo que Alejandro elija. */
-if(localStorage.getItem('mi-musica-viz-rebote-220')!=='1'){vizStyle='rebote';localStorage.setItem('mi-musica-viz-style','rebote');localStorage.setItem('mi-musica-viz-rebote-220','1')}}catch(e){}
+try{vizOn=localStorage.getItem('mi-musica-viz')!=='0'}catch(e){}
+try{vizStyle=localStorage.getItem('mi-musica-viz-style')||'rebote'}catch(e){}
+/* 2.21: Rebote como en el video, una sola vez. La 2.20 metia la
+   lectura y el forzado en un solo try: si algo fallaba antes, el
+   forzado se saltaba y ganaba un estilo viejo (Armonia). Aqui cada
+   paso va en su propio try y con clave nueva (221), asi se aplica
+   seguro en la primera carga de la 2.21; despues manda lo que
+   Alejandro elija. Se vuelve a asegurar al abrir la hoja de estilos. */
+function forceReboteOnce(){try{if(localStorage.getItem('mi-musica-viz-rebote-221')!=='1'){vizStyle='rebote';localStorage.setItem('mi-musica-viz-style','rebote');localStorage.setItem('mi-musica-viz-rebote-221','1');}}catch(e){}}
+forceReboteOnce();
 if(!VIZ_STYLES.includes(vizStyle))vizStyle='rebote';
 let speed=1;
 try{speed=+localStorage.getItem('mi-musica-speed')||1}catch(e){}
@@ -781,23 +787,25 @@ function drawViz(){
   const ctx=cv.getContext('2d');if(!ctx)return;
   const W=cv.width,H=cv.height,t=performance.now()/1000;
   const lv=Math.min(1,level*(1+0.55*beatPulse));
-  const bins=vizFreq;
+  /* 2.21: sensibilidad x1.8 para que hasta una balada tranquila se
+     vea moverse; todo sigue saliendo del FFT real, nada inventado. */
+  const bins=vizFreq.map(v=>Math.min(1,v*1.8));
   const c1=window.__acc||'#7C5CFF';
   ctx.clearRect(0,0,W,H);
   function thinBar(x,y,w,h){if(h<1)h=1;if(ctx.roundRect){ctx.beginPath();ctx.roundRect(x,y,w,h,Math.min(3,w/2));ctx.fill()}else ctx.fillRect(x,y,w,h)}
   if(vizStyle==='armonia'){
     const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,accA(.85));g.addColorStop(1,accA(0));
     ctx.beginPath();ctx.moveTo(0,H);
-    for(let x=0;x<=W;x+=6){const bi=Math.min(47,Math.floor(x/W*48));const b=bins[bi]||0;const y=H*0.66-Math.sin(x*0.018+t*(2+3*lv))*H*(0.08+0.22*b+0.15*lv)-Math.sin(x*0.045-t*3.4)*H*0.06*(b+0.3*lv);ctx.lineTo(x,y)}
+    for(let x=0;x<=W;x+=6){const bi=Math.min(47,Math.floor(x/W*48));const b=bins[bi]||0;const y=H*0.66-Math.sin(x*0.018+t*(2+3*lv))*H*(0.10+0.30*b+0.15*lv)-Math.sin(x*0.045-t*3.4)*H*0.08*(b+0.3*lv);ctx.lineTo(x,y)}
     ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle=g;ctx.fill();
   }else if(vizStyle==='rebote'){
     const n=48,slot=W/n,bw=5;
     ctx.fillStyle=accA(.75);
-    for(let i=0;i<n;i++){const b=bins[i]||0;const env=0.85+0.15*Math.sin(Math.PI*i/(n-1));const h=Math.min(H,Math.max(3,env*(0.06+0.94*b)*(0.85+0.35*beatPulse)*H));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
+    for(let i=0;i<n;i++){const b=bins[i]||0;const env=0.85+0.15*Math.sin(Math.PI*i/(n-1));const h=Math.min(H,Math.max(6,env*(0.06+0.94*b)*(0.85+0.35*beatPulse)*H));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
   }else if(vizStyle==='ascenso'){
     const n=48,slot=W/n,bw=5;
     ctx.fillStyle=accA(.75);
-    for(let i=0;i<n;i++){const env=0.25+0.75*(i/n);const b=bins[i]||0;const h=Math.min(H,Math.max(3,env*(0.25+0.75*b)*(0.85+0.35*beatPulse)*H));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
+    for(let i=0;i<n;i++){const env=0.25+0.75*(i/n);const b=bins[i]||0;const h=Math.min(H,Math.max(6,env*(0.25+0.75*b)*(0.85+0.35*beatPulse)*H));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
   }else{ /* flujo */
     const sp=2.6+4*lv;
     ctx.lineWidth=2;ctx.lineCap='round';
@@ -810,6 +818,7 @@ function drawViz(){
   }
 }
 function syncVizSheet(){
+  forceReboteOnce();
   const t=$('#vizToggle');
   if(t){t.classList.toggle('on',vizOn);t.textContent=vizOn?'Encendido':'Apagado';}
   $$('#vizSheet .vizStyle').forEach(b=>b.classList.toggle('on',b.dataset.viz===vizStyle));
@@ -1069,16 +1078,9 @@ function rgbTick(t){
   if(level<beatAvg+0.05)beatArmed=true;
   if(beatArmed&&!a.paused&&level>beatAvg+0.08&&now-lastBeatAt>180){beatPulse=1;lastBeatAt=now;beatArmed=false;}
   beatPulse*=0.90;
-  /* 2.16: en cada golpe, toda la portada late (no solo el canvas).
-     Se usa la propiedad CSS `scale` (no `transform`) para no pelear
-     con la animación de giro del vinilo, y un brillo extra. */
-  try{
-    const cov=$('#cover');
-    if(cov){
-      if(beatPulse>0.05){cov.style.scale=(1+0.05*beatPulse).toFixed(3);cov.style.filter='brightness('+(1+0.35*beatPulse).toFixed(2)+')';}
-      else{cov.style.scale='';cov.style.filter='';}
-    }
-  }catch(e){}
+  /* 2.21: la portada ya NO late con el golpe (Alejandro no quiere que
+     la foto rebote). Solo sigue girando como vinilo mientras suena,
+     eso lo hace el CSS (#cover.playing). */
   /* 2.16: diagnóstico en vivo (1 vez por segundo): si el teléfono no
      manda datos de audio, aquí se ve en ceros y con los ms creciendo. */
   if(now-lastDiagAt>1000){
