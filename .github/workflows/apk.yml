@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 25
-              versionName '2.14'
+              versionCode 26
+              versionName '2.15'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -281,6 +281,8 @@ jobs:
             public static Runnable levelTick;
             public static android.media.audiofx.Visualizer visualizer;
             public static float lastLevel = 0f;
+            // 2.15: bandas FFT reales (8) para el visualizador de la página.
+            public static float[] lastFft = new float[8];
             public static MainActivity activity;
             public static MusicService instance = null;
             // Foto en la notificación: caché de la portada de la canción actual.
@@ -436,7 +438,7 @@ jobs:
             }
 
             public static void pushLevel() {
-              if (activity != null) activity.pushLevelToWeb(lastLevel);
+              if (activity != null) { activity.pushLevelToWeb(lastLevel); activity.pushFftToWeb(lastFft); }
             }
 
             // Visualizer sobre la sesión de audio del propio reproductor (no
@@ -460,8 +462,35 @@ jobs:
                       lastLevel = Math.min(1f, rms * 2.2f);
                     } catch (Exception e) {}
                   }
-                  @Override public void onFftDataCapture(android.media.audiofx.Visualizer vis, byte[] fft, int rate) {}
-                }, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, true, false);
+                  // 2.15: FFT real — 8 bandas de frecuencia (graves a agudos)
+                  // para el visualizador. Los bytes FFT vienen en pares
+                  // (real, imaginario) por bin; la magnitud es la raíz de
+                  // la suma de cuadrados. Las bandas agrupan los bins en
+                  // proporción logarítmica (pocos bins en graves, más en
+                  // agudos) y se normalizan a 0..1 con compresión sqrt.
+                  @Override public void onFftDataCapture(android.media.audiofx.Visualizer vis, byte[] fft, int rate) {
+                    try {
+                      if (fft == null || fft.length < 4) return;
+                      int bins = fft.length / 2;
+                      float[] edges = {0f, 0.02f, 0.05f, 0.10f, 0.18f, 0.30f, 0.50f, 0.75f, 1.0f};
+                      float[] out = new float[8];
+                      for (int b = 0; b < 8; b++) {
+                        int s = Math.max(0, (int) (edges[b] * bins));
+                        int e = Math.min(bins, Math.max(s + 1, (int) (edges[b + 1] * bins)));
+                        double sum = 0; int n = 0;
+                        for (int i = s; i < e; i++) {
+                          int re = fft[2 * i];
+                          int im = fft[2 * i + 1];
+                          sum += Math.sqrt((double) re * re + (double) im * im);
+                          n++;
+                        }
+                        float m = n > 0 ? (float) (sum / n) / 128f : 0f;
+                        out[b] = Math.max(0f, Math.min(1f, (float) Math.sqrt(Math.max(0f, m))));
+                      }
+                      lastFft = out;
+                    } catch (Exception e) {}
+                  }
+                }, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, true, true);
                 v.setEnabled(true);
                 visualizer = v;
               } catch (Exception e) { visualizer = null; }
@@ -1195,6 +1224,20 @@ jobs:
             public void pushLevelToWeb(final float v) {
               if (web == null) return;
               final String js = "window.dispatchAudioLevel&&window.dispatchAudioLevel(" + v + ")";
+              runOnUiThread(new Runnable() { @Override public void run() { try { web.evaluateJavascript(js, null); } catch (Exception e) {} } });
+            }
+
+            // 2.15: manda las 8 bandas FFT reales a la página para el
+            // visualizador (window.dispatchAudioFFT([b0..b7])).
+            public void pushFftToWeb(final float[] bands) {
+              if (web == null || bands == null) return;
+              StringBuilder sb = new StringBuilder("window.dispatchAudioFFT&&window.dispatchAudioFFT([");
+              for (int i = 0; i < bands.length; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(String.format(java.util.Locale.US, "%.3f", Math.max(0f, Math.min(1f, bands[i]))));
+              }
+              sb.append("])");
+              final String js = sb.toString();
               runOnUiThread(new Runnable() { @Override public void run() { try { web.evaluateJavascript(js, null); } catch (Exception e) {} } });
             }
 
