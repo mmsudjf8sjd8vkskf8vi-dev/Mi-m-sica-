@@ -256,6 +256,8 @@ jobs:
           import androidx.media3.common.Player;
           import androidx.media3.common.C;
           import androidx.media3.exoplayer.DefaultRenderersFactory;
+          import androidx.media3.exoplayer.audio.AudioSink;
+          import androidx.media3.exoplayer.audio.DefaultAudioSink;
           import androidx.media3.common.audio.AudioProcessor;
           import androidx.media3.exoplayer.ExoPlayer;
           import java.nio.ByteBuffer;
@@ -297,6 +299,25 @@ jobs:
             public static float maxFft() { float m = 0; for (float b : lastFft) if (b > m) m = b; return m; }
 
             // 2.17: AudioProcessor que lee el PCM que ExoPlayer reproduce y
+            // 2.17: fábrica de renderers que mete LevelAudioProcessor en el
+            // AudioSink. En media3 1.4.1 ni el Builder ni
+            // DefaultRenderersFactory tienen setAudioProcessors: la única
+            // forma es sobrescribir buildAudioSink (verificado contra el
+            // código fuente de media3 1.4.1) y construir el DefaultAudioSink
+            // con setAudioProcessors, conservando float output y playback
+            // params para que la velocidad siga funcionando.
+            static class LevelRenderersFactory extends DefaultRenderersFactory {
+              LevelRenderersFactory(android.content.Context context) { super(context); }
+              @Override
+              protected AudioSink buildAudioSink(android.content.Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
+                return new DefaultAudioSink.Builder(context)
+                  .setEnableFloatOutput(enableFloatOutput)
+                  .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                  .setAudioProcessors(new AudioProcessor[]{ new LevelAudioProcessor() })
+                  .build();
+              }
+            }
+
             // calcula el nivel y 3 energías (graves / medios / agudos). El
             // audio pasa intacto a la salida: el sonido no cambia.
             // - Graves: RMS de la media móvil (pasa-bajos) — el golpe del bombo.
@@ -456,8 +477,7 @@ jobs:
                 // un LevelAudioProcessor en el Builder, que lee el PCM real
                 // que se está reproduciendo y calcula nivel y bandas.
                 player = new ExoPlayer.Builder(this)
-                  .setRenderersFactory(new DefaultRenderersFactory(this)
-                    .setAudioProcessors(new AudioProcessor[]{ new LevelAudioProcessor() }))
+                  .setRenderersFactory(new LevelRenderersFactory(this))
                   .build();
                 player.addListener(new Player.Listener() {
                   @Override public void onIsPlayingChanged(boolean p) { updateNotification(); pushState(); }
