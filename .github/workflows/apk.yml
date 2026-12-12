@@ -835,8 +835,10 @@ jobs:
                 MediaMetadata.Builder mmb = cur.mediaMetadata.buildUpon()
                   .setArtworkData(data, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
                 // Vía 2: mismo JPEG en el caché externo, como artworkUri.
+                // (getExternalCacheDir es de instancia, no estático: se usa
+                // la instancia viva del servicio.)
                 try {
-                  java.io.File dir = getExternalCacheDir();
+                  java.io.File dir = instance != null ? instance.getExternalCacheDir() : null;
                   if (dir != null) {
                     java.io.File f = new java.io.File(dir, "tinted_art.jpg");
                     java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
