@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 17
-              versionName '2.6'
+              versionCode 18
+              versionName '2.7'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -277,6 +277,7 @@ jobs:
             // Foto en la notificación: caché de la portada de la canción actual.
             public static long lastArtId = -1;
             public static Bitmap lastArtBmp = null;
+            public static String lastArtCover = null;
             // DIAGNÓSTICO: si onCreate falla, aquí queda el error para reportarlo.
             public static String lastError = null;
 
@@ -507,10 +508,18 @@ jobs:
               MediaMetadata.Builder mb = new MediaMetadata.Builder()
                 .setTitle(it.optString("title", "Sin título"))
                 .setArtist(it.optString("artist", ""));
-              // Portada para la pantalla de bloqueo: el arte del álbum en MediaStore.
-              long albumId = it.optLong("albumId", -1);
-              if (albumId > 0) {
-                mb.setArtworkUri(ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId));
+              // Portada para la pantalla de bloqueo: si la cola trae una portada
+              // en línea (https://, p. ej. la oficial de iTunes) se usa esa, que
+              // es la que se ve limpia en la pantalla de bloqueo. Si la portada
+              // es data: o content:// se conserva el arte del álbum en MediaStore.
+              String cover = it.optString("cover", "");
+              if (cover != null && (cover.startsWith("http://") || cover.startsWith("https://"))) {
+                mb.setArtworkUri(Uri.parse(cover));
+              } else {
+                long albumId = it.optLong("albumId", -1);
+                if (albumId > 0) {
+                  mb.setArtworkUri(ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId));
+                }
               }
               return new MediaItem.Builder()
                 .setUri(Uri.parse(it.getString("uri")))
@@ -577,6 +586,58 @@ jobs:
             // en MediaStore y, si no hay, la foto incrustada en el archivo de
             // audio. Devuelve el Bitmap (máx 512 px) o null si no hay foto.
             // Nunca lanza excepciones; si algo falla, la notificación usa el ícono.
+            // Foto para la notificación, con la portada que trae la cola:
+            // primero la portada en línea (https://, se descarga) o una
+            // data:image/... (se decodifica); si no hay o falla, se usa el
+            // artBitmapFor de siempre (MediaStore y luego foto incrustada).
+            public static Bitmap artBitmapFor(Context ctx, long id, String cover) {
+              if (cover != null && !cover.isEmpty()) {
+                if (id == lastArtId && cover.equals(lastArtCover) && lastArtBmp != null && !lastArtBmp.isRecycled()) return lastArtBmp;
+                Bitmap bmp = null;
+                if (cover.startsWith("https://") || cover.startsWith("http://")) {
+                  java.net.HttpURLConnection conn = null;
+                  try {
+                    java.net.URL u = new java.net.URL(cover);
+                    conn = (java.net.HttpURLConnection) u.openConnection();
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(5000);
+                    conn.setRequestMethod("GET");
+                    if (conn.getResponseCode() == 200) {
+                      java.io.InputStream in = conn.getInputStream();
+                      try { bmp = BitmapFactory.decodeStream(in); } finally { try { in.close(); } catch (Exception e) {} }
+                    }
+                  } catch (Exception e) { bmp = null; }
+                  finally { if (conn != null) conn.disconnect(); }
+                } else if (cover.startsWith("data:image/")) {
+                  try {
+                    int comma = cover.indexOf(',');
+                    if (comma > 0) {
+                      byte[] bytes = android.util.Base64.decode(cover.substring(comma + 1), android.util.Base64.DEFAULT);
+                      bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    }
+                  } catch (Exception e) { bmp = null; }
+                }
+                if (bmp != null) {
+                  int max = Math.max(bmp.getWidth(), bmp.getHeight());
+                  if (max > 512) {
+                    float sc = 512f / max;
+                    Bitmap sc2 = Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * sc), Math.round(bmp.getHeight() * sc), true);
+                    bmp.recycle();
+                    bmp = sc2;
+                  }
+                  if (lastArtBmp != null && lastArtBmp != bmp) { try { lastArtBmp.recycle(); } catch (Exception e) {} }
+                  lastArtId = id;
+                  lastArtCover = cover;
+                  lastArtBmp = bmp;
+                  return bmp;
+                }
+                Bitmap fb = artBitmapFor(ctx, id);
+                lastArtCover = cover;
+                return fb;
+              }
+              return artBitmapFor(ctx, id);
+            }
+
             public static Bitmap artBitmapFor(Context ctx, long id) {
               if (id == lastArtId && lastArtBmp != null && !lastArtBmp.isRecycled()) return lastArtBmp;
               Bitmap bmp = null;
@@ -633,7 +694,7 @@ jobs:
                 try {
                   title = queue.get(idx).optString("title", title); artist = queue.get(idx).optString("artist", artist);
                   long sid = queue.get(idx).optLong("id", -1);
-                  if (sid > 0) artBmp = artBitmapFor(this, sid);
+                  if (sid > 0) artBmp = artBitmapFor(this, sid, queue.get(idx).optString("cover", ""));
                 } catch (Exception e) {}
               }
               Notification n = buildNotification(title, artist, artBmp);
