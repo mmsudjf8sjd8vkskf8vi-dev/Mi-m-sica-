@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>Música</title>
 <style>
-:root{--fg:#fff;--mut:rgba(255,255,255,.62);--acc:#FF3B30;--acc2:#FF8A80;--bg:#0A0A0B;--glass:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.05));--edge:rgba(255,255,255,.2);--rgb-h:0;--rgb-i:.4;color-scheme:dark}
+:root{--fg:#fff;--mut:rgba(255,255,255,.62);--acc:#FF3B30;--acc2:#FF8A80;--bg:#0A0A0B;--glass:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.05));--edge:rgba(255,255,255,.2);--rgb-h:0;--rgb-h2:120;--rgb-i:.4;color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",Roboto,sans-serif;overflow-x:hidden;touch-action:pan-y}
@@ -57,7 +57,11 @@ h2{font-size:13px;font-weight:700;letter-spacing:2px;text-transform:uppercase;co
 #mProg i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#FF3B30,#FF8A80);border-radius:99px}
 #full{position:fixed;inset:0;z-index:10;transform:translateY(100%);transition:transform .4s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;color:#fff;background:#000;overflow-y:auto;overflow-x:hidden;touch-action:pan-y}
 #full.open{transform:none}
-#rgbGlow{position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(70% 45% at 50% 10%,hsl(var(--rgb-h),90%,72%,calc(.2 + var(--rgb-i)*.25)),transparent 70%),radial-gradient(55% 40% at 85% 92%,hsl(var(--rgb-h),90%,60%,calc(.14 + var(--rgb-i)*.18)),transparent 70%);filter:blur(24px)}
+#rgbGlow{position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(70% 45% at 50% 10%,hsl(var(--rgb-h),90%,72%,calc(.2 + var(--rgb-i)*.25)),transparent 70%),radial-gradient(55% 40% at 85% 92%,hsl(var(--rgb-h2),90%,60%,calc(.14 + var(--rgb-i)*.18)),transparent 70%);filter:blur(24px)}
+#rgbStrip{display:flex;align-items:flex-end;gap:3px;height:44px;margin:16px auto 0;width:min(74vw,300px)}
+#rgbStrip i{flex:1;height:100%;border-radius:3px;background:hsl(var(--h,0),95%,60%);transform-origin:bottom;transform:scaleY(.12);box-shadow:0 0 10px hsl(var(--h,0),95%,60%,.7)}
+body.rgb-off #rgbStrip{display:none}
+body.rgb-off #rgbGlow{opacity:.2}
 .phead{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 4px) 14px 0;flex:none}
 .phead button{width:44px;height:44px;border-radius:50%;background:var(--glass);backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);border:1px solid var(--edge);display:grid;place-items:center;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
 .phead button:active{background:rgba(254,202,202,.28)}
@@ -176,9 +180,11 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
     <button id="mShare">Compartir</button>
     <button id="mLetra">Letra</button>
     <button id="mCola">Cola</button>
+      <button id="mRgb">Luces RGB: Encendidas</button>
   </div>
   <div class="pbody">
     <div id="cover">♪</div>
+    <div id="rgbStrip" aria-hidden="true"></div>
     <div class="tt">
       <div class="tx">
         <div id="fTitle">Sin canción</div>
@@ -595,23 +601,92 @@ function paint(){
 a.ontimeupdate=paint;
 if(!NAT)a.onended=()=>next(true);
 
-/* ---------- Brillo RGB al ritmo de la música ---------- */
-/* El teléfono manda el nivel real de la música cada 150 ms (Visualizer
-   sobre el reproductor). Si no llega nivel, la luz respira suave sola.
-   El color es acero fijo (diseño Carbón): lo que late con la música es
-   la fuerza del brillo, no el color. */
-let targetLevel=0, level=0, rgbHue=0, lastLevelAt=0, hasReal=false;
+/* ---------- Luces RGB al ritmo de la música ---------- */
+/* Antes el brillo era solo rojo: el color (--rgb-h) estaba fijo en 0 y
+   solo latía la fuerza. Ahora el color gira por todo el arcoíris al
+   ritmo de la canción, y hay una tira de 32 luces bajo la portada.
+   - En la web se escucha el <audio> de verdad con Web Audio
+     (AnalyserNode): graves = golpe, frecuencias = altura de cada luz.
+   - En el teléfono el audio lo pone el reproductor nativo, así que no
+     se puede analizar desde la web: se sigue usando el nivel que manda
+     el teléfono con window.dispatchAudioLevel, y cada golpe hace saltar
+     el color. Sin nivel real, respira suave sola.
+   - Apagar/encender: menú ⋮ > "Luces RGB". Se guarda en el teléfono. */
+let rgbOn=true;
+try{rgbOn=localStorage.getItem('mi-musica-rgb')!=='off'}catch(e){}
+if(!rgbOn)document.body.classList.add('rgb-off');
+let targetLevel=0, level=0, rgbHue=0, lastLevelAt=0, hasReal=false, prevLevel=0, beatBoost=0;
+let audioCtx=null, analyser=null, freqData=null;
+const RGB_BARS=32;
+const strip=$('#rgbStrip');
+let stripBars=[];
+if(strip){for(let i=0;i<RGB_BARS;i++){const b=document.createElement('i');b.style.setProperty('--h',((i*360/RGB_BARS)|0));strip.appendChild(b);stripBars.push(b)}}
+function ensureAnalyser(){
+  if(NAT||audioCtx||(!window.AudioContext&&!window.webkitAudioContext))return;
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    audioCtx=new AC();
+    const src=audioCtx.createMediaElementSource($('#a'));
+    analyser=audioCtx.createAnalyser();
+    analyser.fftSize=256;analyser.smoothingTimeConstant=0.75;
+    src.connect(analyser);analyser.connect(audioCtx.destination);
+    freqData=new Uint8Array(analyser.frequencyBinCount);
+  }catch(e){analyser=null}
+}
+if(!NAT){const _a=$('#a');_a.addEventListener('play',()=>{ensureAnalyser();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume()});}
 window.dispatchAudioLevel=v=>{targetLevel=Math.max(0,Math.min(1,+v||0));lastLevelAt=Date.now();hasReal=true};
 function rgbTick(t){
-  if(!hasReal||Date.now()-lastLevelAt>2000)targetLevel=0.35+0.3*Math.sin(t/700);
+  const playing=!a.paused;
+  let bass=0;
+  if(analyser&&playing){
+    analyser.getByteFrequencyData(freqData);
+    let sum=0;for(let i=0;i<freqData.length;i++)sum+=freqData[i];
+    targetLevel=sum/freqData.length/255;
+    let bsum=0;const bn=Math.min(12,freqData.length);for(let i=0;i<bn;i++)bsum+=freqData[i];
+    bass=bsum/bn/255;
+    hasReal=true;lastLevelAt=Date.now();
+  }
+  if(!hasReal||Date.now()-lastLevelAt>2000){
+    targetLevel=playing?0.35+0.3*Math.sin(t/700):0.15;
+  }
+  const jump=targetLevel-prevLevel;prevLevel=targetLevel;
+  if(playing&&jump>0.12)beatBoost=Math.min(1,beatBoost+0.7);
+  if(playing&&bass>0.55&&bass>level)beatBoost=Math.min(1,beatBoost+0.4);
+  beatBoost*=0.94;
   level+=(targetLevel-level)*0.16;
-  rgbHue=0;
+  if(!rgbOn)level=Math.min(level,0.12);
+  if(playing&&rgbOn)rgbHue=(rgbHue+0.35+level*0.9+beatBoost*2.2)%360;
+  else if(rgbOn)rgbHue=(rgbHue+0.05)%360;
   const r=document.documentElement.style;
   r.setProperty('--rgb-h',rgbHue.toFixed(1));
+  r.setProperty('--rgb-h2',((rgbHue+120)%360).toFixed(1));
   r.setProperty('--rgb-i',level.toFixed(3));
+  if(stripBars.length){
+    for(let i=0;i<stripBars.length;i++){
+      let v;
+      if(analyser&&playing){
+        const idx=Math.floor(Math.pow(i/stripBars.length,1.4)*freqData.length*0.72);
+        v=freqData[idx]/255;
+      }else{
+        v=Math.max(0.06,level*(0.55+0.45*Math.sin(t/280+i*0.9))+beatBoost*0.35*Math.max(0,Math.sin(i*0.7+t/300)));
+      }
+      const bar=stripBars[i];
+      bar.style.transform='scaleY('+(0.08+v*0.92).toFixed(3)+')';
+      bar.style.setProperty('--h',(((rgbHue+i*(360/stripBars.length))%360)|0));
+    }
+  }
   requestAnimationFrame(rgbTick);
 }
 requestAnimationFrame(rgbTick);
+function setRgb(on){
+  rgbOn=!!on;
+  document.body.classList.toggle('rgb-off',!rgbOn);
+  try{localStorage.setItem('mi-musica-rgb',rgbOn?'on':'off')}catch(e){}
+  const b=$('#mRgb');if(b)b.textContent='Luces RGB: '+(rgbOn?'Encendidas':'Apagadas');
+  if(!rgbOn)document.documentElement.style.setProperty('--rgb-i','0.12');
+}
+const _mRgb=$('#mRgb');
+if(_mRgb){_mRgb.textContent='Luces RGB: '+(rgbOn?'Encendidas':'Apagadas');_mRgb.onclick=()=>{setRgb(!rgbOn);$('#menu').hidden=true;toast(rgbOn?'Luces RGB encendidas':'Luces RGB apagadas')};}
 
 /* ---------- Letra ---------- */
 /* ---------- Línea de letra sincronizada (tipo karaoke) ---------- */
