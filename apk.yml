@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 24
-              versionName '2.13'
+              versionCode 25
+              versionName '2.14'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -335,11 +335,13 @@ jobs:
                 // barrita avance, aunque el temporizador de la página no dispare.
                 pushTick = new Runnable() { @Override public void run() { ensureVisualizer(); pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
                 mainHandler.postDelayed(pushTick, 500);
-                // Nivel de audio para el brillo RGB: manda el volumen real
-                // de la música a la página cada 150 ms. Si el Visualizer no
-                // se puede crear en este teléfono, la página usa un pulso suave.
-                levelTick = new Runnable() { @Override public void run() { pushLevel(); mainHandler.postDelayed(levelTick, 150); } };
-                mainHandler.postDelayed(levelTick, 150);
+                // Nivel de audio para el brillo RGB y el visualizador:
+                // manda el volumen real de la música a la página cada
+                // 80 ms (2.14: antes 150 ms, para que el visualizador
+                // vaya al ritmo). Si el Visualizer no se puede crear en
+                // este teléfono, la página usa un pulso suave.
+                levelTick = new Runnable() { @Override public void run() { pushLevel(); mainHandler.postDelayed(levelTick, 80); } };
+                mainHandler.postDelayed(levelTick, 80);
               } catch (Throwable t) {
                 // DIAGNÓSTICO: guardar el error y NO relanzar; el servicio
                 // simplemente no arranca el reproductor, pero la app sigue abierta.
