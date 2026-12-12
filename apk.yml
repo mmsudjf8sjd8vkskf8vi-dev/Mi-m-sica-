@@ -255,7 +255,7 @@ jobs:
           import androidx.media3.common.MediaMetadata;
           import androidx.media3.common.Player;
           import androidx.media3.exoplayer.ExoPlayer;
-          import androidx.media3.exoplayer.audio.AudioOffloadPreferences;
+          import androidx.media3.common.AudioOffloadPreferences;
           import androidx.media3.session.MediaSession;
           import org.json.JSONArray;
           import org.json.JSONObject;
