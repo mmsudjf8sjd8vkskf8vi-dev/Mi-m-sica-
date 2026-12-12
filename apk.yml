@@ -10,6 +10,9 @@ on:
     paths:
       - ".github/workflows/apk.yml"
       - "index.html"
+      - "icon-192.png"
+      - "icon-512.png"
+      - "debug.keystore"
 
 jobs:
   build:
@@ -24,9 +27,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
+      # Sin android-actions/setup-android: en el runner de GitHub el SDK ya
+      # viene preinstalado y esa acción se rompe aceptando licencias
+      # (sdkmanager --licenses pide y/N 8 veces y la acción se cae).
       - name: Install Android platform + tools
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
@@ -70,14 +73,20 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 17
-              versionName '2.6'
+              versionCode 18
+              versionName '2.7'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
               sourceCompatibility JavaVersion.VERSION_17
               targetCompatibility JavaVersion.VERSION_17
             }
+          }
+          // Sin kotlin-stdlib-jdk7/jdk8 viejos: en Kotlin 1.8 esas clases ya
+          // vienen en kotlin-stdlib y los jars viejos duplican clases.
+          configurations.all {
+            exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+            exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
           }
           dependencies {
             implementation 'androidx.appcompat:appcompat:1.7.0'
@@ -101,6 +110,7 @@ jobs:
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
             <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
             <uses-permission android:name="android.permission.WAKE_LOCK" />
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
             <application
               android:allowBackup="true"
               android:icon="@mipmap/ic_launcher"
@@ -181,6 +191,17 @@ jobs:
               state: function () { return call('state'); },
               addNext: function (o) { return call('addNext', o); },
               addEnd: function (o) { return call('addEnd', o); },
+              download: function (o) { return call('download', o); },
+              openUrl: function (o) { return call('openUrl', o); },
+              openBt: function (o) { return call('openBt', o); },
+              share: function (o) { return call('share', o); },
+              setEq: function (o) { return call('setEq', o); },
+              setCrossfade: function (o) { return call('setCrossfade', o); },
+              setKeepScreen: function (o) { return call('setKeepScreen', o); },
+              setVolume: function (o) { return call('setVolume', o); },
+              removeAt: function (o) { return call('removeAt', o); },
+              art: function (o) { return call('art', o); },
+              lyrics: function (o) { return call('lyrics', o); },
               addListener: function (ev, cb) {
                 if (ev === 'state') listeners.push(cb);
                 return Promise.resolve({ remove: function () {} });
@@ -210,7 +231,9 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.database.Cursor;
+          import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
+          import android.media.MediaMetadataRetriever;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Handler;
@@ -226,6 +249,7 @@ jobs:
           import androidx.media3.session.MediaSession;
           import org.json.JSONArray;
           import org.json.JSONObject;
+          import java.io.InputStream;
           import java.util.ArrayList;
           import java.util.List;
 
@@ -243,22 +267,117 @@ jobs:
             public static int repeatMode = 0;
             public static Handler mainHandler = new Handler(Looper.getMainLooper());
             public static Runnable sleepRunnable;
+            public static Runnable pushTick;
+            // Brillo RGB: nivel real de la música para la página.
+            public static Runnable levelTick;
+            public static android.media.audiofx.Visualizer visualizer;
+            public static float lastLevel = 0f;
             public static MainActivity activity;
+            public static MusicService instance = null;
+            // Foto en la notificación: caché de la portada de la canción actual.
+            public static long lastArtId = -1;
+            public static Bitmap lastArtBmp = null;
+            public static String lastArtCover = null;
+            // DIAGNÓSTICO: si onCreate falla, aquí queda el error para reportarlo.
+            public static String lastError = null;
+
+            // Crear ExoPlayer + MediaSession. Separado para poder reintentarlo si
+            // falló al abrir la app (teléfono lento, primera vez).
+            void initPlayer() {
+              if (player != null) return;
+              try {
+                player = new ExoPlayer.Builder(this).build();
+                player.addListener(new Player.Listener() {
+                  @Override public void onIsPlayingChanged(boolean p) { if (p) ensureVisualizer(); updateNotification(); pushState(); }
+                  @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
+                    if (player != null) currentIndex = player.getCurrentMediaItemIndex();
+                    updateNotification(); pushState();
+                  }
+                  @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos, Player.PositionInfo newPos, int reason) { pushState(); }
+                });
+              } catch (Exception e) { player = null; }
+              try { if (player != null) session = new MediaSession.Builder(this, player).build(); } catch (Exception e) { session = null; }
+            }
 
             @Override public void onCreate() {
               super.onCreate();
-              createChannel();
-              player = new ExoPlayer.Builder(this).build();
-              player.addListener(new Player.Listener() {
-                @Override public void onIsPlayingChanged(boolean p) { updateNotification(); pushState(); }
-                @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
-                  if (player != null) currentIndex = player.getCurrentMediaItemIndex();
-                  updateNotification(); pushState();
+              try {
+                instance = this;
+                createChannel();
+                // startForeground LO PRIMERO: Android mata la app si el servicio no se
+                // pone en primer plano en ~5s tras startForegroundService. Crear
+                // ExoPlayer/MediaSession puede tardar más en un teléfono lento y eso
+                // cerraba la app sola al abrirla. Si algo de abajo falla, la app igual
+                // sigue abierta (sin reproductor) y se reintenta al darle play.
+                try { startForeground(NOTIF_ID, buildNotification("Música", "Listo para sonar", null)); } catch (Exception e) {}
+                initPlayer();
+                // Mandar la posición a la página cada medio segundo para que la
+                // barrita avance, aunque el temporizador de la página no dispare.
+                pushTick = new Runnable() { @Override public void run() { ensureVisualizer(); pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
+                mainHandler.postDelayed(pushTick, 500);
+                // Nivel de audio para el brillo RGB: manda el volumen real
+                // de la música a la página cada 150 ms. Si el Visualizer no
+                // se puede crear en este teléfono, la página usa un pulso suave.
+                levelTick = new Runnable() { @Override public void run() { pushLevel(); mainHandler.postDelayed(levelTick, 150); } };
+                mainHandler.postDelayed(levelTick, 150);
+              } catch (Throwable t) {
+                // DIAGNÓSTICO: guardar el error y NO relanzar; el servicio
+                // simplemente no arranca el reproductor, pero la app sigue abierta.
+                lastError = t.getClass().getName() + (t.getMessage() != null ? ": " + t.getMessage() : "");
+              }
+            }
+
+            // Fundido entre canciones (crossfade simple): baja el volumen al
+            // final de la canción y lo sube al empezar la siguiente.
+            // El volumen que elige el usuario se guarda en "volume" y el
+            // fundido lo usa de base: sin esto, fadeTick devolvería el
+            // volumen a 1 cada medio segundo aunque el usuario lo bajara.
+            public static boolean crossfade = false;
+            public static float volume = 1f;
+            private void fadeTick() {
+              try {
+                if (player == null) return;
+                float base = volume;
+                if (!crossfade) { if (player.getVolume() != base) player.setVolume(base); return; }
+                long d = player.getDuration(), p = player.getCurrentPosition();
+                float v = base;
+                if (d > 0) {
+                  if (player.hasNextMediaItem() && d - p < 2000) v = base * Math.max(0f, (d - p) / 2000f);
+                  else if (p < 2000) v = base * Math.min(1f, p / 2000f);
                 }
-                @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos, Player.PositionInfo newPos, int reason) { pushState(); }
-              });
-              session = new MediaSession.Builder(this, player).build();
-              startForeground(NOTIF_ID, buildNotification("Música", "Listo para sonar"));
+                if (Math.abs(player.getVolume() - v) > 0.02f) player.setVolume(v);
+              } catch (Exception e) {}
+            }
+
+            // Ecualizador (graves y agudos) sobre la sesión de audio del reproductor.
+            public static android.media.audiofx.Equalizer eq = null;
+            public static int eqSession = -1;
+            public static String eqPreset = "Normal";
+            public static void setEqPreset(final String preset) {
+              eqPreset = preset;
+              mainHandler.post(new Runnable() { @Override public void run() {
+                try {
+                  if (player == null) return;
+                  int sid = player.getAudioSessionId();
+                  if (sid == 0) return;
+                  if (eq == null || eqSession != sid) {
+                    try { if (eq != null) eq.release(); } catch (Exception e) {}
+                    eq = new android.media.audiofx.Equalizer(0, sid); eqSession = sid;
+                  }
+                  short[][] P = {{0,0,0,0,0},{600,500,100,-200,-300},{-300,-200,0,300,600},{300,400,500,300,100},{500,300,0,300,500},{400,300,100,300,400}};
+                  String[] N = {"Normal","Graves","Agudos","Pop","Rock","Clásica"};
+                  int idx = 0; for (int i = 0; i < N.length; i++) if (N[i].equals(preset)) idx = i;
+                  short[] range = eq.getBandLevelRange();
+                  short bands = eq.getNumberOfBands();
+                  for (short b = 0; b < bands && b < P[idx].length; b++) {
+                    short lv = P[idx][b];
+                    if (lv < range[0]) lv = range[0];
+                    if (lv > range[1]) lv = range[1];
+                    eq.setBandLevel(b, lv);
+                  }
+                  eq.setEnabled(true);
+                } catch (Exception e) {}
+              }});
             }
 
             @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -275,10 +394,55 @@ jobs:
 
             @Nullable @Override public IBinder onBind(Intent intent) { return null; }
 
+            // Si el usuario cierra la app por completo (la desliza en Recientes),
+            // la música se apaga también y se quita la notificación.
+            @Override public void onTaskRemoved(Intent rootIntent) {
+              if (player != null) player.pause();
+              stopForeground(true);
+              stopSelf();
+              super.onTaskRemoved(rootIntent);
+            }
+
             @Override public void onDestroy() {
+              if (pushTick != null) { mainHandler.removeCallbacks(pushTick); pushTick = null; }
+              if (levelTick != null) { mainHandler.removeCallbacks(levelTick); levelTick = null; }
+              try { if (visualizer != null) { visualizer.setEnabled(false); visualizer.release(); visualizer = null; } } catch (Exception e) {}
               if (session != null) { session.release(); session = null; }
               if (player != null) { player.release(); player = null; }
+              if (instance == this) instance = null;
               super.onDestroy();
+            }
+
+            public static void pushLevel() {
+              if (activity != null) activity.pushLevelToWeb(lastLevel);
+            }
+
+            // Visualizer sobre la sesión de audio del propio reproductor (no
+            // necesita permiso de micrófono: solo lee la salida de esta app).
+            // Da la forma de onda real; el RMS es el nivel que mueve el
+            // brillo RGB. Si algo falla, simplemente no hay nivel y la
+            // página respira suave sola.
+            public static void ensureVisualizer() {
+              try {
+                if (visualizer != null || player == null) return;
+                int sid = player.getAudioSessionId();
+                if (sid == 0) return;
+                android.media.audiofx.Visualizer v = new android.media.audiofx.Visualizer(sid);
+                v.setCaptureSize(android.media.audiofx.Visualizer.getCaptureSizeRange()[1]);
+                v.setDataCaptureListener(new android.media.audiofx.Visualizer.OnDataCaptureListener() {
+                  @Override public void onWaveFormDataCapture(android.media.audiofx.Visualizer vis, byte[] wf, int rate) {
+                    try {
+                      long sum = 0;
+                      for (byte b : wf) { int x = (b & 0xFF) - 128; sum += x * x; }
+                      float rms = (float) Math.sqrt(sum / (double) wf.length) / 128f;
+                      lastLevel = Math.min(1f, rms * 2.2f);
+                    } catch (Exception e) {}
+                  }
+                  @Override public void onFftDataCapture(android.media.audiofx.Visualizer vis, byte[] fft, int rate) {}
+                }, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, true, false);
+                v.setEnabled(true);
+                visualizer = v;
+              } catch (Exception e) { visualizer = null; }
             }
 
             public static void pushState() {
@@ -302,7 +466,11 @@ jobs:
               try {
                 JSONArray arr = new JSONArray();
                 Uri uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-                String[] proj = { MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM };
+                // La carpeta (RELATIVE_PATH) solo existe desde Android 10 (API 29).
+                boolean hasRel = Build.VERSION.SDK_INT >= 29;
+                String[] proj = hasRel
+                  ? new String[]{ MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.RELATIVE_PATH }
+                  : new String[]{ MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DATE_ADDED };
                 String sel = MediaStore.Audio.Media.IS_MUSIC + "!=0";
                 Cursor c = ctx.getContentResolver().query(uri, proj, sel, null, MediaStore.Audio.Media.TITLE + " ASC");
                 if (c != null) {
@@ -310,6 +478,9 @@ jobs:
                   int iT = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
                   int iA = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
                   int iAl = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
+                  int iAlId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID);
+                  int iRel = hasRel ? c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH) : -1;
+                  int iAdd = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED);
                   while (c.moveToNext()) {
                     long id = c.getLong(iId);
                     JSONObject o = new JSONObject();
@@ -317,6 +488,11 @@ jobs:
                     o.put("title", c.getString(iT) == null ? "Sin título" : c.getString(iT));
                     o.put("artist", c.getString(iA) == null ? "Artista desconocido" : c.getString(iA));
                     o.put("album", c.getString(iAl) == null ? "" : c.getString(iAl));
+                    o.put("albumId", c.getLong(iAlId));
+                    o.put("added", c.getLong(iAdd));
+                    String folder = "";
+                    if (iRel >= 0) { String rp = c.getString(iRel); if (rp != null) folder = rp.replaceAll("/$", ""); }
+                    o.put("folder", folder);
                     o.put("uri", ContentUris.withAppendedId(uri, id).toString());
                     arr.put(o);
                   }
@@ -329,16 +505,30 @@ jobs:
             }
 
             public static MediaItem itemFromJson(JSONObject it) throws Exception {
+              MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                .setTitle(it.optString("title", "Sin título"))
+                .setArtist(it.optString("artist", ""));
+              // Portada para la pantalla de bloqueo: si la cola trae una portada
+              // en línea (https://, p. ej. la oficial de iTunes) se usa esa, que
+              // es la que se ve limpia en la pantalla de bloqueo. Si la portada
+              // es data: o content:// se conserva el arte del álbum en MediaStore.
+              String cover = it.optString("cover", "");
+              if (cover != null && (cover.startsWith("http://") || cover.startsWith("https://"))) {
+                mb.setArtworkUri(Uri.parse(cover));
+              } else {
+                long albumId = it.optLong("albumId", -1);
+                if (albumId > 0) {
+                  mb.setArtworkUri(ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId));
+                }
+              }
               return new MediaItem.Builder()
                 .setUri(Uri.parse(it.getString("uri")))
-                .setMediaMetadata(new MediaMetadata.Builder()
-                  .setTitle(it.optString("title", "Sin título"))
-                  .setArtist(it.optString("artist", ""))
-                  .build())
+                .setMediaMetadata(mb.build())
                 .build();
             }
 
             public static void setQueue(JSONArray items, int index, boolean play) {
+              if (player == null && instance != null) instance.initPlayer();
               if (player == null) return;
               try {
                 List<MediaItem> list = new ArrayList<>();
@@ -392,6 +582,105 @@ jobs:
               }
             }
 
+            // Foto de la canción para la notificación: primero el arte guardado
+            // en MediaStore y, si no hay, la foto incrustada en el archivo de
+            // audio. Devuelve el Bitmap (máx 512 px) o null si no hay foto.
+            // Nunca lanza excepciones; si algo falla, la notificación usa el ícono.
+            // Foto para la notificación, con la portada que trae la cola:
+            // primero la portada en línea (https://, se descarga) o una
+            // data:image/... (se decodifica); si no hay o falla, se usa el
+            // artBitmapFor de siempre (MediaStore y luego foto incrustada).
+            public static Bitmap artBitmapFor(Context ctx, long id, String cover) {
+              if (cover != null && !cover.isEmpty()) {
+                if (id == lastArtId && cover.equals(lastArtCover) && lastArtBmp != null && !lastArtBmp.isRecycled()) return lastArtBmp;
+                Bitmap bmp = null;
+                if (cover.startsWith("https://") || cover.startsWith("http://")) {
+                  java.net.HttpURLConnection conn = null;
+                  try {
+                    java.net.URL u = new java.net.URL(cover);
+                    conn = (java.net.HttpURLConnection) u.openConnection();
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(5000);
+                    conn.setRequestMethod("GET");
+                    if (conn.getResponseCode() == 200) {
+                      java.io.InputStream in = conn.getInputStream();
+                      try { bmp = BitmapFactory.decodeStream(in); } finally { try { in.close(); } catch (Exception e) {} }
+                    }
+                  } catch (Exception e) { bmp = null; }
+                  finally { if (conn != null) conn.disconnect(); }
+                } else if (cover.startsWith("data:image/")) {
+                  try {
+                    int comma = cover.indexOf(',');
+                    if (comma > 0) {
+                      byte[] bytes = android.util.Base64.decode(cover.substring(comma + 1), android.util.Base64.DEFAULT);
+                      bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    }
+                  } catch (Exception e) { bmp = null; }
+                }
+                if (bmp != null) {
+                  int max = Math.max(bmp.getWidth(), bmp.getHeight());
+                  if (max > 512) {
+                    float sc = 512f / max;
+                    Bitmap sc2 = Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * sc), Math.round(bmp.getHeight() * sc), true);
+                    bmp.recycle();
+                    bmp = sc2;
+                  }
+                  if (lastArtBmp != null && lastArtBmp != bmp) { try { lastArtBmp.recycle(); } catch (Exception e) {} }
+                  lastArtId = id;
+                  lastArtCover = cover;
+                  lastArtBmp = bmp;
+                  return bmp;
+                }
+                Bitmap fb = artBitmapFor(ctx, id);
+                lastArtCover = cover;
+                return fb;
+              }
+              return artBitmapFor(ctx, id);
+            }
+
+            public static Bitmap artBitmapFor(Context ctx, long id) {
+              if (id == lastArtId && lastArtBmp != null && !lastArtBmp.isRecycled()) return lastArtBmp;
+              Bitmap bmp = null;
+              try {
+                Cursor c = null;
+                try {
+                  c = ctx.getContentResolver().query(
+                    ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                    new String[]{MediaStore.Audio.Media.ALBUM_ID}, null, null, null);
+                  if (c != null && c.moveToFirst()) {
+                    long albumId = c.getLong(0);
+                    Uri artUri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId);
+                    InputStream in = null;
+                    try {
+                      in = ctx.getContentResolver().openInputStream(artUri);
+                      if (in != null) bmp = BitmapFactory.decodeStream(in);
+                    } finally { if (in != null) try { in.close(); } catch (Exception e) {} }
+                  }
+                } finally { if (c != null) c.close(); }
+              } catch (Exception e) {}
+              if (bmp == null) {
+                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                try {
+                  mmr.setDataSource(ctx, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id));
+                  byte[] bytes = mmr.getEmbeddedPicture();
+                  if (bytes != null && bytes.length > 0) bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                } catch (Exception e) {} finally { try { mmr.release(); } catch (Exception e) {} }
+              }
+              if (bmp != null) {
+                int max = Math.max(bmp.getWidth(), bmp.getHeight());
+                if (max > 512) {
+                  float sc = 512f / max;
+                  Bitmap sc2 = Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * sc), Math.round(bmp.getHeight() * sc), true);
+                  bmp.recycle();
+                  bmp = sc2;
+                }
+              }
+              if (lastArtBmp != null && lastArtBmp != bmp) { try { lastArtBmp.recycle(); } catch (Exception e) {} }
+              lastArtId = id;
+              lastArtBmp = bmp;
+              return bmp;
+            }
+
             public static void updateNotificationStatic() {
               // llamado desde hilos de la UI; la instancia viva lo hace si existe
             }
@@ -400,10 +689,15 @@ jobs:
               if (player == null) return;
               String title = "Música", artist = "Listo para sonar";
               int idx = player.getCurrentMediaItemIndex();
+              Bitmap artBmp = null;
               if (idx >= 0 && idx < queue.size()) {
-                try { title = queue.get(idx).optString("title", title); artist = queue.get(idx).optString("artist", artist); } catch (Exception e) {}
+                try {
+                  title = queue.get(idx).optString("title", title); artist = queue.get(idx).optString("artist", artist);
+                  long sid = queue.get(idx).optLong("id", -1);
+                  if (sid > 0) artBmp = artBitmapFor(this, sid, queue.get(idx).optString("cover", ""));
+                } catch (Exception e) {}
               }
-              Notification n = buildNotification(title, artist);
+              Notification n = buildNotification(title, artist, artBmp);
               NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
               if (nm != null) nm.notify(NOTIF_ID, n);
             }
@@ -415,11 +709,11 @@ jobs:
               return PendingIntent.getService(this, action.hashCode(), i, flags);
             }
 
-            private Notification buildNotification(String title, String artist) {
+            private Notification buildNotification(String title, String artist, Bitmap artBmp) {
               boolean playing = player != null && player.isPlaying();
               NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setLargeIcon(BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
+                .setLargeIcon(artBmp != null ? artBmp : BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
                 .setContentTitle(title)
                 .setContentText(artist)
                 .setOngoing(true)
@@ -428,7 +722,8 @@ jobs:
                 .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pausa" : "Reproducir", actionIntent(ACTION_TOGGLE))
                 .addAction(android.R.drawable.ic_media_next, "Siguiente", actionIntent(ACTION_NEXT))
                 .setStyle(new androidx.media.app.NotificationCompat.MediaStyle().setShowActionsInCompactView(0, 1, 2));
-              if (session != null) b.setStyle(new androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(session.getToken()).setShowActionsInCompactView(0, 1, 2));
+              // Sin setMediaSession(session.getToken()): MediaStyle pide un
+              // MediaSessionCompat.Token y session es Media3, no compila.
               Intent open = new Intent(this, MainActivity.class);
               int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
               b.setContentIntent(PendingIntent.getActivity(this, 0, open, flags));
@@ -444,10 +739,18 @@ jobs:
           package com.mimusica.app;
 
           import android.Manifest;
+          import android.content.ContentUris;
           import android.content.Intent;
           import android.content.pm.PackageManager;
+          import android.database.Cursor;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.media.MediaMetadataRetriever;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
+          import android.provider.MediaStore;
+          import android.util.Base64;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebChromeClient;
           import android.webkit.WebSettings;
@@ -459,31 +762,118 @@ jobs:
           import org.json.JSONArray;
           import org.json.JSONObject;
           import java.io.BufferedReader;
+          import java.io.ByteArrayOutputStream;
           import java.io.InputStream;
           import java.io.InputStreamReader;
 
           public class MainActivity extends AppCompatActivity {
             private WebView web;
+            // Aviso automático cuando se agrega (o borra) música: observa la
+            // base de datos de audio y avisa a la página para que se actualice sola.
+            private android.database.ContentObserver musicObserver;
 
             @Override protected void onCreate(Bundle savedInstanceState) {
               super.onCreate(savedInstanceState);
-              MusicService.activity = this;
-              Intent svc = new Intent(this, MusicService.class);
-              ContextCompat.startForegroundService(this, svc);
-              requestPerms();
-              web = new WebView(this);
-              setContentView(web);
-              WebSettings s = web.getSettings();
-              s.setJavaScriptEnabled(true);
-              s.setDomStorageEnabled(true);
-              s.setAllowFileAccess(true);
-              s.setAllowContentAccess(true);
-              s.setMediaPlaybackRequiresUserGesture(false);
-              s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-              web.addJavascriptInterface(new MusicBridge(), "AndroidMusic");
-              web.setWebViewClient(new WebViewClient());
-              web.setWebChromeClient(new WebChromeClient());
-              loadApp();
+              hideBars();
+              try {
+                MusicService.activity = this;
+                requestPerms();
+                web = new WebView(this);
+                setContentView(web);
+                WebSettings s = web.getSettings();
+                s.setJavaScriptEnabled(true);
+                s.setDomStorageEnabled(true);
+                s.setAllowFileAccess(true);
+                s.setAllowContentAccess(true);
+                s.setMediaPlaybackRequiresUserGesture(false);
+                s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                web.addJavascriptInterface(new MusicBridge(), "AndroidMusic");
+                web.setWebViewClient(new WebViewClient());
+                web.setWebChromeClient(new WebChromeClient());
+                // El servicio se arranca DESPUÉS de tener la pantalla lista y con
+                // try/catch: si arrancar el servicio falla, la app igual abre y muestra
+                // la lista; la música se intenta arrancar de nuevo al darle play.
+                ensureService();
+                // Si el servicio falló al arrancar, avisar con un Toast para poder
+                // reportar el error. El servicio arranca en segundo plano, así que
+                // también se revisa un poco después.
+                if (MusicService.lastError != null) {
+                  android.widget.Toast.makeText(this, "Error del servicio: " + MusicService.lastError, android.widget.Toast.LENGTH_LONG).show();
+                }
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                  @Override public void run() {
+                    if (MusicService.lastError != null) {
+                      android.widget.Toast.makeText(MainActivity.this, "Error del servicio: " + MusicService.lastError, android.widget.Toast.LENGTH_LONG).show();
+                    }
+                  }
+                }, 1500);
+                loadApp();
+                startMusicObserver();
+              } catch (Throwable t) {
+                // DIAGNÓSTICO: en vez de cerrarse sola, mostrar el error en pantalla
+                // para poder tomarle foto y saber qué falla al abrir.
+                showErrorScreen(t);
+              }
+            }
+
+            // Pantalla completa (v1.7): esconde la barra de arriba (hora,
+            // batería) y la de abajo para que la app use toda la pantalla.
+            // Se vuelve a aplicar al regresar a la app y al recuperar el
+            // foco, porque Android quita estos flags al mostrar un diálogo,
+            // el permiso o al deslizar para ver las barras. Con el gesto de
+            // deslizar desde el borde las barras vuelven un momento y se
+            // esconden solas.
+            private void hideBars() {
+              try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                  getWindow().setDecorFitsSystemWindows(false);
+                  android.view.WindowInsetsController c = getWindow().getInsetsController();
+                  if (c != null) {
+                    c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                    c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                  }
+                } else {
+                  android.view.View d = getWindow().getDecorView();
+                  d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                }
+              } catch (Exception e) {}
+            }
+            @Override protected void onResume() { super.onResume(); hideBars(); }
+            @Override public void onWindowFocusChanged(boolean hasFocus) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars(); }
+
+            // Pantalla de error de diagnóstico: fondo negro, texto blanco con la
+            // clase del error, el mensaje y las primeras 8 líneas del stack.
+            private void showErrorScreen(Throwable t) {
+              try {
+                StringBuilder sb = new StringBuilder();
+                sb.append("Error al abrir:\n");
+                sb.append(t.getClass().getName());
+                if (t.getMessage() != null) sb.append(": ").append(t.getMessage());
+                sb.append("\n\n");
+                StackTraceElement[] st = t.getStackTrace();
+                for (int i = 0; i < st.length && i < 8; i++) sb.append(st[i].toString()).append("\n");
+                android.widget.TextView tv = new android.widget.TextView(this);
+                tv.setText(sb.toString());
+                tv.setTextColor(android.graphics.Color.WHITE);
+                tv.setBackgroundColor(android.graphics.Color.BLACK);
+                tv.setTextSize(15);
+                int pad = (int) (16 * getResources().getDisplayMetrics().density);
+                tv.setPadding(pad, pad, pad, pad);
+                setContentView(tv);
+              } catch (Throwable ignored) {}
+            }
+
+            // Arranca el servicio de música si aún no está. Solo se marca como
+            // arrancado si no lanzó excepción, para poder reintentarlo al darle play.
+            private boolean serviceStarted = false;
+            void ensureService() {
+              if (serviceStarted) return;
+              try { ContextCompat.startForegroundService(this, new Intent(this, MusicService.class)); serviceStarted = true; } catch (Exception e) {}
             }
 
             private void requestPerms() {
@@ -493,6 +883,91 @@ jobs:
               boolean need = false;
               for (String p : perms) if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) need = true;
               if (need) ActivityCompat.requestPermissions(this, perms, 1);
+            }
+
+            private static byte[] readAllBytes(InputStream in) throws Exception {
+              ByteArrayOutputStream b = new ByteArrayOutputStream();
+              byte[] buf = new byte[8192];
+              int n;
+              while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+              return b.toByteArray();
+            }
+
+            // Letra incrustada (USLT) de un MP3 con etiqueta ID3v2. Solo se
+            // leen los primeros 1024 KB (la etiqueta va al inicio del
+            // archivo). Devuelve el texto o null si no hay letra.
+            private static String readId3Lyrics(InputStream in) {
+              try {
+                byte[] head = new byte[1024 * 1024];
+                int read = 0, n;
+                while (read < head.length && (n = in.read(head, read, head.length - read)) > 0) read += n;
+                if (read < 10) return null;
+                if (head[0] != 'I' || head[1] != 'D' || head[2] != '3') return null;
+                int ver = head[3] & 0xFF;
+                if (ver < 3 || ver > 4) return null;
+                int flags = head[5] & 0xFF;
+                int tagSize = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14) | ((head[8] & 0x7F) << 7) | (head[9] & 0x7F);
+                int tagEnd = 10 + tagSize;
+                if (tagEnd > read) tagEnd = read;
+                byte[] tag;
+                if ((flags & 0x80) != 0) {
+                  // Unsynchronisation: quitar el 0x00 que sigue a cada 0xFF.
+                  ByteArrayOutputStream b = new ByteArrayOutputStream();
+                  for (int i = 10; i < tagEnd; i++) {
+                    b.write(head[i]);
+                    if (head[i] == (byte) 0xFF && i + 1 < tagEnd && head[i + 1] == 0) i++;
+                  }
+                  tag = b.toByteArray();
+                } else {
+                  tag = java.util.Arrays.copyOfRange(head, 10, tagEnd);
+                }
+                int pos = 0;
+                if ((flags & 0x40) != 0) {
+                  // Extended header: saltarlo (su tamaño no incluye los 4 bytes del tamaño).
+                  if (tag.length < 4) return null;
+                  int ext;
+                  if (ver >= 4) ext = ((tag[0] & 0x7F) << 21) | ((tag[1] & 0x7F) << 14) | ((tag[2] & 0x7F) << 7) | (tag[3] & 0x7F);
+                  else ext = ((tag[0] & 0xFF) << 24) | ((tag[1] & 0xFF) << 16) | ((tag[2] & 0xFF) << 8) | (tag[3] & 0xFF);
+                  pos = 4 + ext;
+                  if (pos < 0 || pos > tag.length) return null;
+                }
+                while (pos + 10 <= tag.length) {
+                  String id = new String(tag, pos, 4, "ISO-8859-1");
+                  if (id.charAt(0) == 0) break;
+                  int size;
+                  if (ver >= 4) size = ((tag[pos + 4] & 0x7F) << 21) | ((tag[pos + 5] & 0x7F) << 14) | ((tag[pos + 6] & 0x7F) << 7) | (tag[pos + 7] & 0x7F);
+                  else size = ((tag[pos + 4] & 0xFF) << 24) | ((tag[pos + 5] & 0xFF) << 16) | ((tag[pos + 6] & 0xFF) << 8) | (tag[pos + 7] & 0xFF);
+                  int body = pos + 10;
+                  if (size < 0 || body + size > tag.length) break;
+                  if (size < 5) { pos = body + size; continue; }
+                  if (id.equals("USLT")) {
+                    int enc = tag[body] & 0xFF;
+                    int p = body + 1 + 3;
+                    if (enc == 0 || enc == 3) { while (p < body + size && tag[p] != 0) p++; p++; }
+                    else { while (p + 1 < body + size && !(tag[p] == 0 && tag[p + 1] == 0)) p += 2; p += 2; }
+                    if (p > body + size) return null;
+                    int len = body + size - p;
+                    if (len <= 0) return null;
+                    String txt;
+                    if (enc == 0) txt = new String(tag, p, len, "ISO-8859-1");
+                    else if (enc == 1) txt = decodeUtf16(tag, p, len);
+                    else if (enc == 2) txt = new String(tag, p, len, "UTF-16BE");
+                    else txt = new String(tag, p, len, "UTF-8");
+                    txt = txt.replace("\0", "").trim();
+                    return txt.isEmpty() ? null : txt;
+                  }
+                  pos = body + size;
+                }
+                return null;
+              } catch (Throwable t) { return null; }
+            }
+
+            private static String decodeUtf16(byte[] b, int off, int len) {
+              try {
+                if (len >= 2 && b[off] == (byte) 0xFF && b[off + 1] == (byte) 0xFE) return new String(b, off + 2, len - 2, "UTF-16LE");
+                if (len >= 2 && b[off] == (byte) 0xFE && b[off + 1] == (byte) 0xFF) return new String(b, off + 2, len - 2, "UTF-16BE");
+                return new String(b, off, len, "UTF-16LE");
+              } catch (Throwable t) { return ""; }
             }
 
             private String readAsset(String name) throws Exception {
@@ -524,20 +999,274 @@ jobs:
               runOnUiThread(new Runnable() { @Override public void run() { try { web.evaluateJavascript(js, null); } catch (Exception e) {} } });
             }
 
+            // Manda el nivel de audio (0..1) a la página para el brillo RGB.
+            public void pushLevelToWeb(final float v) {
+              if (web == null) return;
+              final String js = "window.dispatchAudioLevel&&window.dispatchAudioLevel(" + v + ")";
+              runOnUiThread(new Runnable() { @Override public void run() { try { web.evaluateJavascript(js, null); } catch (Exception e) {} } });
+            }
+
+            // Observa la música del teléfono: cuando se agrega o borra una
+            // canción, Android avisa y la página se actualiza sola.
+            private void startMusicObserver() {
+              try {
+                if (musicObserver != null) return;
+                musicObserver = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+                  @Override public void onChange(boolean selfChange) { notifyMusicAdded(); }
+                  @Override public void onChange(boolean selfChange, android.net.Uri uri) { notifyMusicAdded(); }
+                };
+                getContentResolver().registerContentObserver(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, musicObserver);
+              } catch (Exception e) {}
+            }
+            private void notifyMusicAdded() {
+              if (web == null) return;
+              runOnUiThread(new Runnable() { @Override public void run() { try { web.evaluateJavascript("window.dispatchMusicAdded&&window.dispatchMusicAdded()", null); } catch (Exception e) {} } });
+            }
+
             @Override public void onBackPressed() {
-              if (web != null && web.canGoBack()) web.goBack();
-              else super.onBackPressed();
+              // Si el reproductor está abierto, Atrás solo baja la foto
+              // (vuelve a la lista, la música sigue); si no, lo de antes.
+              if (web != null) {
+                web.evaluateJavascript("window.__playerOpen?1:0", new android.webkit.ValueCallback<String>() {
+                  @Override public void onReceiveValue(String v) {
+                    if ("1".equals(v)) {
+                      web.evaluateJavascript("window.__closePlayer&&window.__closePlayer()", null);
+                    } else if (web.canGoBack()) web.goBack();
+                    else MainActivity.super.onBackPressed();
+                  }
+                });
+              } else super.onBackPressed();
             }
 
             @Override protected void onDestroy() {
+              try { if (musicObserver != null) { getContentResolver().unregisterContentObserver(musicObserver); musicObserver = null; } } catch (Exception e) {}
               if (MusicService.activity == this) MusicService.activity = null;
+              // Si el usuario cerró la app con Atrás, la música se apaga también.
+              if (isFinishing()) { stopService(new Intent(this, MusicService.class)); }
               super.onDestroy();
             }
 
             public class MusicBridge {
               @JavascriptInterface public String scan() { return MusicService.scanJson(MainActivity.this); }
               @JavascriptInterface public String state() { return MusicService.stateJsonString(); }
-              @JavascriptInterface public String play() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { if (MusicService.player != null) MusicService.player.play(); } }); return "{}"; }
+              // Foto de la canción: primero el arte guardado en MediaStore (albumart) y,
+              // si no hay, la foto incrustada dentro del archivo de audio
+              // (MediaMetadataRetriever). Devuelve {"data":"data:image/jpeg;base64,..."}
+              // o {"data":""} si no hay foto. Nunca lanza excepciones.
+              @JavascriptInterface public String art(String json) {
+                try {
+                  String mid = new JSONObject(json).optString("mid", "");
+                  if (mid.isEmpty()) return "{\"data\":\"\"}";
+                  long id;
+                  try { id = Long.parseLong(mid); } catch (Exception e) { return "{\"data\":\"\"}"; }
+                  byte[] bytes = null;
+                  // (a) Arte guardado en MediaStore: buscar el ALBUM_ID de la canción
+                  try {
+                    Cursor c = null;
+                    try {
+                      c = MainActivity.this.getContentResolver().query(
+                        ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                        new String[]{MediaStore.Audio.Media.ALBUM_ID}, null, null, null);
+                      if (c != null && c.moveToFirst()) {
+                        long albumId = c.getLong(0);
+                        Uri artUri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId);
+                        InputStream in = null;
+                        try {
+                          in = MainActivity.this.getContentResolver().openInputStream(artUri);
+                          if (in != null) bytes = readAllBytes(in);
+                        } finally { if (in != null) try { in.close(); } catch (Exception e) {} }
+                      }
+                    } finally { if (c != null) c.close(); }
+                  } catch (Exception e) {}
+                  // (b) Foto incrustada en el archivo de audio
+                  if (bytes == null || bytes.length == 0) {
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                      mmr.setDataSource(MainActivity.this, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id));
+                      bytes = mmr.getEmbeddedPicture();
+                    } catch (Exception e) {} finally { try { mmr.release(); } catch (Exception e) {} }
+                  }
+                  if (bytes == null || bytes.length == 0) return "{\"data\":\"\"}";
+                  Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                  if (bmp == null) return "{\"data\":\"\"}";
+                  Bitmap out = bmp;
+                  int max = Math.max(bmp.getWidth(), bmp.getHeight());
+                  if (max > 512) {
+                    float sc = 512f / max;
+                    out = Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * sc), Math.round(bmp.getHeight() * sc), true);
+                  }
+                  ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                  out.compress(Bitmap.CompressFormat.JPEG, 80, baos);
+                  if (out != bmp) out.recycle();
+                  bmp.recycle();
+                  String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                  return "{\"data\":\"data:image/jpeg;base64," + b64 + "\"}";
+                } catch (Throwable t) { return "{\"data\":\"\"}"; }
+              }
+              // Letra guardada dentro del archivo de audio (ID3v2 USLT, el
+              // cuadro "LETRAS" de la lista). Devuelve {"lyrics":"..."} o
+              // {"lyrics":""} si el archivo no trae letra. Nunca lanza
+              // excepciones; si algo falla, la app busca la letra en línea.
+              @JavascriptInterface public String lyrics(String json) {
+                try {
+                  String mid = new JSONObject(json).optString("mid", "");
+                  if (mid.isEmpty()) return "{\"lyrics\":\"\"}";
+                  long id;
+                  try { id = Long.parseLong(mid); } catch (Exception e) { return "{\"lyrics\":\"\"}"; }
+                  Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
+                  InputStream in = null;
+                  try {
+                    in = MainActivity.this.getContentResolver().openInputStream(uri);
+                    if (in == null) return "{\"lyrics\":\"\"}";
+                    String lyr = readId3Lyrics(in);
+                    JSONObject o = new JSONObject();
+                    o.put("lyrics", lyr == null ? "" : lyr);
+                    return o.toString();
+                  } finally { if (in != null) try { in.close(); } catch (Exception e) {} }
+                } catch (Throwable t) { return "{\"lyrics\":\"\"}"; }
+              }
+              // Descargar un adelanto (URL https) y guardarlo en la carpeta Música del teléfono.
+              @JavascriptInterface public String download(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final String url = o.optString("url", ""), title = o.optString("title", "Canción"), artist = o.optString("artist", "");
+                  new Thread(new Runnable() { @Override public void run() {
+                    boolean ok = false;
+                    try {
+                      java.net.URL u = new java.net.URL(url);
+                      java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+                      c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                      c.setRequestProperty("User-Agent", "Mozilla/5.0");
+                      java.io.InputStream in = c.getInputStream();
+                      String name = (title + (artist.isEmpty() ? "" : " - " + artist)).replaceAll("[\\\\/:*?\"<>|]", "").trim();
+                      if (name.isEmpty()) name = "Canción";
+                      android.content.ContentValues v = new android.content.ContentValues();
+                      v.put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, name + ".m4a");
+                      v.put(android.provider.MediaStore.Audio.Media.MIME_TYPE, "audio/mp4");
+                      v.put(android.provider.MediaStore.Audio.Media.TITLE, title);
+                      v.put(android.provider.MediaStore.Audio.Media.ARTIST, artist);
+                      if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        v.put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_MUSIC + "/Mi Música");
+                        v.put(android.provider.MediaStore.Audio.Media.IS_PENDING, 1);
+                      }
+                      android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+                      java.io.OutputStream out = getContentResolver().openOutputStream(uri);
+                      byte[] buf = new byte[8192]; int n; while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                      out.close(); in.close();
+                      if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        android.content.ContentValues v2 = new android.content.ContentValues();
+                        v2.put(android.provider.MediaStore.Audio.Media.IS_PENDING, 0);
+                        getContentResolver().update(uri, v2, null, null);
+                      }
+                      ok = true;
+                    } catch (Exception e) {}
+                    final String js = "window.dispatchDownloadDone && window.dispatchDownloadDone(" + (ok ? "{\"ok\":true}" : "{\"ok\":false}") + ")";
+                    runOnUiThread(new Runnable() { @Override public void run() { try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {} } });
+                  }}).start();
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Abrir una URL en el navegador / app de YouTube.
+              @JavascriptInterface public String openUrl(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final String url = o.optString("url", "");
+                  if (!url.isEmpty()) {
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                      try {
+                        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                        startActivity(i);
+                      } catch (Exception e) {}
+                    }});
+                  }
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Abrir los Ajustes de Bluetooth para conectar una bocina o audífonos
+              // (AirPlay es solo de iPhone; en Android esto es lo equivalente).
+              @JavascriptInterface public String openBt(String json) {
+                try {
+                  runOnUiThread(new Runnable() { @Override public void run() {
+                    try {
+                      startActivity(new android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+                    } catch (Exception e) {}
+                  }});
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Compartir una canción (texto) por WhatsApp u otra app.
+              @JavascriptInterface public String share(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final String text = o.optString("text", "");
+                  if (!text.isEmpty()) {
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                      try {
+                        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                        i.setType("text/plain");
+                        i.putExtra(android.content.Intent.EXTRA_TEXT, text);
+                        startActivity(android.content.Intent.createChooser(i, "Compartir canción"));
+                      } catch (Exception e) {}
+                    }});
+                  }
+                } catch (Exception e) {}
+                return "{}";
+              }
+              @JavascriptInterface public String setEq(String json) {
+                try { JSONObject o = new JSONObject(json); MusicService.setEqPreset(o.optString("preset", "Normal")); } catch (Exception e) {}
+                return "{}";
+              }
+              @JavascriptInterface public String setCrossfade(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final boolean on = o.optBoolean("on", false);
+                  MusicService.mainHandler.post(new Runnable() { @Override public void run() {
+                    MusicService.crossfade = on;
+                    if (!on && MusicService.player != null) MusicService.player.setVolume(1f);
+                  }});
+                } catch (Exception e) {}
+                return "{}";
+              }
+              @JavascriptInterface public String setKeepScreen(String json) {
+                try {
+                  JSONObject o = new JSONObject(json);
+                  final boolean on = o.optBoolean("on", false);
+                  runOnUiThread(new Runnable() { @Override public void run() {
+                    try {
+                      if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    } catch (Exception e) {}
+                  }});
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Volumen de 0 a 1 (lo guarda MusicService.volume para que el
+              // fundido de crossfade no lo devuelva a 1 cada medio segundo).
+              @JavascriptInterface public String setVolume(String json) {
+                try {
+                  final float v = (float) new JSONObject(json).optDouble("volume", 1);
+                  MusicService.mainHandler.post(new Runnable() { @Override public void run() {
+                    MusicService.volume = v;
+                    if (MusicService.player != null) MusicService.player.setVolume(v);
+                  }});
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Quitar una canción de la cola sin reiniciar la que suena.
+              @JavascriptInterface public String removeAt(String json) {
+                try {
+                  final int idx = new JSONObject(json).optInt("index", -1);
+                  MusicService.mainHandler.post(new Runnable() { @Override public void run() {
+                    if (MusicService.player == null || idx < 0 || idx >= MusicService.queue.size()) return;
+                    MusicService.queue.remove(idx);
+                    MusicService.player.removeMediaItem(idx);
+                    if (MusicService.currentIndex > idx) MusicService.currentIndex--;
+                    else if (MusicService.currentIndex == idx && MusicService.currentIndex >= MusicService.queue.size()) MusicService.currentIndex = MusicService.queue.size() - 1;
+                  }});
+                } catch (Exception e) {}
+                return "{}";
+              }
+              @JavascriptInterface public String play() { MainActivity.this.ensureService(); MusicService.mainHandler.post(new Runnable() { @Override public void run() { if (MusicService.player != null) MusicService.player.play(); } }); return "{}"; }
               @JavascriptInterface public String pause() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { if (MusicService.player != null) MusicService.player.pause(); } }); return "{}"; }
               @JavascriptInterface public String next() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { MusicService.doNext(); } }); return "{}"; }
               @JavascriptInterface public String prev() { MusicService.mainHandler.post(new Runnable() { @Override public void run() { MusicService.doPrev(); } }); return "{}"; }
@@ -547,6 +1276,7 @@ jobs:
                   final JSONArray items = o.getJSONArray("items");
                   final int idx = o.optInt("index", 0);
                   final boolean play = o.optBoolean("play", true);
+                  MainActivity.this.ensureService();
                   MusicService.mainHandler.post(new Runnable() { @Override public void run() { MusicService.setQueue(items, idx, play); } });
                 } catch (Exception e) {}
                 return "{}";
@@ -589,12 +1319,18 @@ jobs:
           EOF
           echo "MainActivity.java written"
 
+      - name: Usar la llave fija para firmar (misma firma siempre)
+        run: |
+          mkdir -p ~/.android
+          cp debug.keystore ~/.android/debug.keystore
+          echo "Llave fija instalada"
+
       - name: Build APK (Gradle directo, sin wrapper)
         run: |
           cd android
-          curl -sL https://services.gradle.org/distributions/gradle-8.5-bin.zip -o /tmp/gradle.zip
+          curl -sL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
-          /tmp/gradle-8.5/bin/gradle assembleDebug --stacktrace
+          /tmp/gradle-8.7/bin/gradle assembleDebug --stacktrace
           ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK

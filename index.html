@@ -318,8 +318,30 @@ async function loadNative(silent){
     const changed=applyScan(r.songs);
     if(!silent)toast(songs.length?songs.length+' canciones':'No encontré canciones');
     if(changed||!silent)render();
+    preloadAllArts();
     return {changed,fresh:songs.filter(s=>!before.has(s.id))};
   }catch(e){if(!silent)toast('Necesito permiso para ver tu música');return {changed:false,fresh:[]}}
+}
+/* Precargar TODAS las fotos al entrar: después del escaneo se pide el arte
+   local de cada canción en tandas de 5 a la vez, en segundo plano, sin
+   bloquear la lista ni la reproducción. Cada fila se actualiza sola cuando
+   llega su foto (applyCoverUI/updateListRowArt). No se vuelve a pedir arte
+   para canciones que ya tienen portada o una petición en curso. */
+let preloadRunning=false;
+async function preloadAllArts(){
+  if(!NAT||!M||preloadRunning)return;
+  preloadRunning=true;
+  try{
+    const list=songs.filter(s=>!s.cover&&!s.artPromise);
+    let idx=0;
+    const worker=async()=>{
+      while(idx<list.length){
+        const s=list[idx++];
+        try{await fetchArt(s,{online:false})}catch(e){}
+      }
+    };
+    await Promise.all([worker(),worker(),worker(),worker(),worker()]);
+  }finally{preloadRunning=false}
 }
 /* Actualizar SOLO: el teléfono avisa en cuanto se agrega una canción
    (ContentObserver) y además se revisa cada 15 s y cada vez que vuelves
@@ -361,7 +383,8 @@ function renderList(){
   observeArts();
 }
 function row(s,i){
-  return `<div class="row" data-i="${i}"><div class="art" data-i="${i}">♪</div><div class="t"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span><span class="lt${s.hasLyr?' show':''}">LETRAS</span></div></div>`;
+  const artHtml=s.cover?`<div class="art" data-i="${i}" style="background-image:url(${esc(s.cover)})"></div>`:`<div class="art" data-i="${i}">♪</div>`;
+  return `<div class="row" data-i="${i}">${artHtml}<div class="t"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span><span class="lt${s.hasLyr?' show':''}">LETRAS</span></div></div>`;
 }
 function render(){
   const lib=$('#lib');
@@ -408,7 +431,7 @@ function render(){
   }
   else if(view.t==='profile'){
     lib.innerHTML=`<h1>Perfil</h1>
-      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.6</span></div></div>
+      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.7</span></div></div>
       <h2>Tu música</h2>
       <div class="stats"><div class="stat"><b>${songs.length}</b><span>Canciones</span></div><div class="stat"><b>${data.fav.length}</b><span>Favoritas</span></div></div>
       <h2>Tema de color</h2>
@@ -442,7 +465,7 @@ $$('#tabs button').forEach(b=>b.onclick=()=>{
 let applyNat=null; /* actualiza icono/tiempos desde el estado nativo (se asigna abajo) */
 function start(){
   const s=q[qi];if(!s)return;
-  if(NAT){a.paused=false;M.setQueue({items:q.map(x=>({uri:x.url,title:x.title,artist:x.artist,id:x.mid})),index:qi,play:true}).catch(()=>toast('No se pudo reproducir'))}
+  if(NAT){a.paused=false;M.setQueue({items:q.map(x=>({uri:x.url,title:x.title,artist:x.artist,id:x.mid,cover:x.cover||''})),index:qi,play:true}).catch(()=>toast('No se pudo reproducir'))}
   else{a.src=s.url;a.play().catch(()=>{})}
   showTrack();
 }
@@ -511,6 +534,12 @@ function applyCoverUI(s){
   if(s.cover&&q[qi]===s){setArt($('#cover'),s);setArt($('#mArt'),s);syncCoverBg(s)}
   updateListRowArt(s);
 }
+/* Comparación con confianza para no cambiar una portada por otra equivocada:
+   normaliza (minúsculas, sin acentos ni puntuación) y exige que el título
+   Y el artista de iTunes coincidan con los de la canción (igual o contenido
+   uno en otro). Si no hay coincidencia segura, se conserva la portada local. */
+function normArt(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim()}
+function artMatch(a,b){return !!(a&&b&&(a===b||a.includes(b)||b.includes(a)))}
 function fetchArt(s,opts){
   if(!NAT||!M||!M.art)return Promise.resolve();
   opts=opts||{};
@@ -522,18 +551,27 @@ function fetchArt(s,opts){
       applyCoverUI(s);
     }).catch(()=>{});
   }
-  /* Respaldo en línea (iTunes, gratis) solo para la canción que suena y solo
-     una vez por canción: si la lista ya pidió el arte local, esto corre
-     después y solo si sigue sin foto. */
+  /* Respaldo en línea (iTunes, gratis), una vez por canción: corre en segundo
+     plano TAMBIÉN cuando ya hay portada local (por ejemplo, una foto fea
+     incrustada en el archivo), y solo la reemplaza si iTunes devuelve una
+     coincidencia segura de título y artista. Así una canción sin portada
+     sigue recibiendo la oficial, y una con portada fea se cambia solo por
+     la correcta. Las precargadas llegan aquí cuando suenan (su llamada de
+     precarga fue solo local, así que onlineTried sigue en false). */
   if(opts.online!==false&&!s.onlineTried){
     s.onlineTried=true;
     s.artPromise.then(async ()=>{
-      if(s.cover)return;
       try{
         const q2=await fetch('https://itunes.apple.com/search?term='+encodeURIComponent(s.artist+' '+s.title)+'&media=music&entity=song&limit=1');
         const j=await q2.json();
-        const u=j.results&&j.results[0]&&j.results[0].artworkUrl100;
-        if(u){s.cover=u.replace('100x100','600x600');applyCoverUI(s)}
+        const r=j.results&&j.results[0];
+        const u=r&&r.artworkUrl100;
+        if(!u)return;
+        if(!artMatch(normArt(r.trackName),normArt(s.title)))return;
+        if(!artMatch(normArt(r.artistName),normArt(s.artist)))return;
+        const nu=u.replace('100x100','600x600');
+        if(s.cover===nu)return;
+        s.cover=nu;applyCoverUI(s);
       }catch(e){}
     });
   }
