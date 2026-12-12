@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 23
-              versionName '2.12'
+              versionCode 24
+              versionName '2.13'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -200,6 +200,7 @@ jobs:
               setCrossfade: function (o) { return call('setCrossfade', o); },
               setKeepScreen: function (o) { return call('setKeepScreen', o); },
               setVolume: function (o) { return call('setVolume', o); },
+              setSpeed: function (o) { return call('setSpeed', o); },
               removeAt: function (o) { return call('removeAt', o); },
               art: function (o) { return call('art', o); },
               lyrics: function (o) { return call('lyrics', o); },
@@ -1437,6 +1438,17 @@ jobs:
                   MusicService.mainHandler.post(new Runnable() { @Override public void run() {
                     MusicService.volume = v;
                     if (MusicService.player != null) MusicService.player.setVolume(v);
+                  }});
+                } catch (Exception e) {}
+                return "{}";
+              }
+              // Velocidad de reproducción (2.13): ExoPlayer cambia la
+              // velocidad real en el teléfono.
+              @JavascriptInterface public String setSpeed(String json) {
+                try {
+                  final float r = (float) new JSONObject(json).optDouble("rate", 1);
+                  MusicService.mainHandler.post(new Runnable() { @Override public void run() {
+                    if (MusicService.player != null) MusicService.player.setPlaybackSpeed(r);
                   }});
                 } catch (Exception e) {}
                 return "{}";

@@ -194,6 +194,31 @@ body.glass .searchWrap,body.glass .search{backdrop-filter:blur(18px) saturate(1.
 body.glass .phead button{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);border:1px solid rgba(255,255,255,.35)}
 .glassBtn{flex:none;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:700;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25)}
 .glassBtn.on{background:var(--acc);border-color:var(--acc);box-shadow:0 0 18px rgba(var(--acc-rgb),.6)}
+
+/* ---------- 2.13: visualizador, menú ampliado, hojas ---------- */
+#viz{width:100%;height:56px;margin:12px 0 0;display:block}
+#menu{max-height:72vh;overflow-y:auto}
+#menu .sub{display:none;flex-wrap:wrap;gap:6px;padding:2px 10px 10px}
+#menu .sub.open{display:flex}
+#menu .sub button{padding:8px 12px;border-radius:99px;background:rgba(255,255,255,.08);font-size:13px;width:auto}
+#menu .sub button.on{background:var(--acc)}
+#vizSheet,#plPanel{position:fixed;left:0;right:0;bottom:0;z-index:40;background:rgba(20,20,26,.97);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid rgba(255,255,255,.14);border-radius:24px 24px 0 0;padding:18px 20px calc(env(safe-area-inset-bottom) + 22px);box-shadow:0 -12px 40px rgba(0,0,0,.5)}
+#vizSheet[hidden],#plPanel[hidden]{display:none}
+.sheetHead{display:flex;align-items:center;justify-content:space-between;font-size:18px;font-weight:700;margin-bottom:12px}
+.sheetHead button{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.1);font-size:22px;color:#fff}
+.sheetRow{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:600;padding:6px 0 14px}
+.sw{width:56px;height:32px;border-radius:99px;background:rgba(255,255,255,.2);font-size:0;position:relative}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:left .2s}
+.sw.on{background:var(--acc)}
+.sw.on::after{left:27px}
+.vizStyles{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px}
+.vizStyle{flex:1;min-width:84px;background:rgba(255,255,255,.05);border:1.5px solid rgba(255,255,255,.14);border-radius:16px;padding:10px 8px;font-size:13px;font-weight:600;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px}
+.vizStyle svg{width:52px;height:22px;color:var(--acc2)}
+.vizStyle.on{border-color:var(--acc);background:rgba(var(--acc-rgb),.18)}
+#plList{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.plItem{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:12px 14px;text-align:left;color:#fff}
+.plItem span{color:var(--mut);font-size:13px}
+.plNew{width:100%;padding:12px;border-radius:14px;background:rgba(var(--acc-rgb),.2);border:1px solid rgba(var(--acc-rgb),.5);font-weight:700;color:#fff}
 </style>
 </head>
 <body>
@@ -227,13 +252,23 @@ body.glass .phead button{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdr
   </div>
   <div id="menu" hidden>
     <button id="mPhoto">Ver foto</button>
+    <button id="mAddList">Agregar a la lista de reproducción</button>
     <button id="mShare">Compartir</button>
+    <button id="mViz">Visualizador de música</button>
+    <button id="mSpeed">Velocidad</button>
+    <div class="sub" id="speedSub"><button data-speed="0.5">0.5x</button><button data-speed="0.75">0.75x</button><button data-speed="1">1x</button><button data-speed="1.25">1.25x</button><button data-speed="1.5">1.5x</button><button data-speed="2">2x</button></div>
+    <button id="mRingtone">Establecer como tono de llamada</button>
+    <button id="mSleep">Temporizador para dormir</button>
+    <div class="sub" id="sleepSub"><button data-sleep="0">Apagado</button><button data-sleep="15">15 min</button><button data-sleep="30">30 min</button><button data-sleep="45">45 min</button><button data-sleep="60">60 min</button></div>
+    <button id="mHide">Ocultar</button>
+    <button id="mDelete">Borrar</button>
     <button id="mLetra">Letra</button>
     <button id="mCola">Cola</button>
   </div>
   <div class="pbody">
     <div id="cover">♪</div>
     <div class="eq bigEq" id="bigEq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <canvas id="viz" width="600" height="112" aria-label="Visualizador de música"></canvas>
     <div class="tt">
       <div class="tx">
         <div id="fTitle">Sin canción</div>
@@ -278,6 +313,22 @@ body.glass .phead button{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdr
 
 <div id="photoView" hidden><button id="photoClose" aria-label="Cerrar">×</button><img id="photoImg" alt="Foto de la canción"><div class="cap" id="photoCap"></div></div>
 
+<div id="vizSheet" hidden>
+  <div class="sheetHead"><b>Visualizador de música</b><button id="vizClose" aria-label="Cerrar">×</button></div>
+  <div class="sheetRow"><span>Visualizador</span><button class="sw on" id="vizToggle">Encendido</button></div>
+  <div class="vizStyles">
+    <button class="vizStyle" data-viz="armonia"><svg viewBox="0 0 60 24"><path d="M0 14 Q10 4 20 12 T40 12 T60 10" stroke="currentColor" fill="none" stroke-width="2"/></svg>Armonía</button>
+    <button class="vizStyle" data-viz="rebote"><svg viewBox="0 0 60 24"><rect x="2" y="10" width="6" height="12" fill="currentColor"/><rect x="13" y="4" width="6" height="18" fill="currentColor"/><rect x="24" y="12" width="6" height="10" fill="currentColor"/><rect x="35" y="2" width="6" height="20" fill="currentColor"/><rect x="46" y="8" width="6" height="14" fill="currentColor"/></svg>Rebote</button>
+    <button class="vizStyle" data-viz="ascenso"><svg viewBox="0 0 60 24"><rect x="2" y="18" width="6" height="4" fill="currentColor"/><rect x="13" y="14" width="6" height="8" fill="currentColor"/><rect x="24" y="10" width="6" height="12" fill="currentColor"/><rect x="35" y="6" width="6" height="16" fill="currentColor"/><rect x="46" y="2" width="6" height="20" fill="currentColor"/></svg>Ascenso</button>
+    <button class="vizStyle" data-viz="flujo"><svg viewBox="0 0 60 24"><path d="M0 12 Q15 2 30 12 T60 12" stroke="currentColor" fill="none" stroke-width="2"/><path d="M0 18 Q15 10 30 18 T60 18" stroke="currentColor" fill="none" stroke-width="2" opacity=".6"/></svg>Flujo</button>
+  </div>
+  <div class="count">El visualizador sigue el ritmo de la canción.</div>
+</div>
+<div id="plPanel" hidden>
+  <div class="sheetHead"><b>Agregar a la lista</b><button id="plClose" aria-label="Cerrar">×</button></div>
+  <div id="plList"></div>
+  <button class="plNew" id="plNew">＋ Nueva lista</button>
+</div>
 <div id="toast"></div>
 <script>
 'use strict';
@@ -391,7 +442,7 @@ let view={t:'home'}, filter='';
 /* Solo se vuelve a dibujar la lista (el buscador no se toca). */
 function renderList(){
   const el=$('#list');if(!el)return;
-  const list=songs.filter(s=>!filter||(s.title+' '+s.artist+' '+s.album).toLowerCase().includes(filter));
+  const list=songs.filter(s=>!isHidden(s)&&(!filter||(s.title+' '+s.artist+' '+s.album).toLowerCase().includes(filter)));
   el.innerHTML=list.length?list.map(s=>row(s,songs.indexOf(s))).join(''):`<div class="empty"><div class="big">♪</div>${NAT?'No encontré canciones en este teléfono':'Abre la app en tu teléfono para ver tu música'}</div>`;
   $$('#list .row').forEach(r=>r.onclick=()=>playFrom(songs,+r.dataset.i));
   if(artObs)artObs.disconnect();
@@ -425,11 +476,13 @@ function render(){
     renderList();
   }
   else if(view.t==='lib'){
-    const favs=data.fav.map(byId).filter(Boolean);
+    const favs=data.fav.map(byId).filter(s=>s&&!isHidden(s));
     const arts=groups(s=>s.artist), albs=groups(albumOf);
     lib.innerHTML=`<h1>Biblioteca</h1>
       <h2>Favoritos</h2>
       <div>${favs.length?favs.map(s=>row(s,songs.indexOf(s))).join(''):'<div class="count" style="padding:6px 4px">Toca el corazón de una canción para guardarla aquí</div>'}</div>
+      <h2>Listas de reproducción</h2>
+      <div>${playlists.map((p,i)=>`<div class="row" data-kind="playlist" data-key="${i}"><div class="art">♪</div><div class="t"><b>${esc(p.name)}</b><span>${p.songs.length} ${p.songs.length===1?'canción':'canciones'}</span></div></div>`).join('')||'<div class="count" style="padding:6px 4px">Sin listas todavía — agrégalas desde el menú ⋮ de una canción</div>'}</div>
       <h2>Artistas</h2>
       <div>${arts.map(([k,v])=>`<div class="row" data-kind="artist" data-key="${esc(k)}"><div class="art">♪</div><div class="t"><b>${esc(k)}</b><span>${v.length} ${v.length===1?'canción':'canciones'}</span></div></div>`).join('')||'<div class="count">Sin artistas</div>'}</div>
       <h2>Álbumes</h2>
@@ -438,7 +491,7 @@ function render(){
     $$('#lib .row:not([data-kind])').forEach(r=>r.onclick=()=>playFrom(songs,+r.dataset.i));
   }
   else if(view.t==='detail'){
-    const list=view.kind==='artist'?songs.filter(s=>s.artist===view.key):songs.filter(s=>albumOf(s)===view.key);
+    const list=view.kind==='artist'?songs.filter(s=>s.artist===view.key&&!isHidden(s)):view.kind==='playlist'?(playlists[+view.key]?playlists[+view.key].songs.map(byId).filter(s=>s&&!isHidden(s)):[]):songs.filter(s=>albumOf(s)===view.key&&!isHidden(s));
     lib.innerHTML=`<button class="back" id="bk">‹ Biblioteca</button><h1>${esc(view.key)}</h1>
       <div>${list.map(s=>row(s,songs.indexOf(s))).join('')}</div>`;
     $('#bk').onclick=()=>{view={t:'lib'};render()};
@@ -446,7 +499,7 @@ function render(){
   }
   else if(view.t==='profile'){
     lib.innerHTML=`<h1>Perfil</h1>
-      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.12</span></div></div>
+      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.13</span></div></div>
       <h2>Tu música</h2>
       <div class="stats"><div class="stat"><b>${songs.length}</b><span>Canciones</span></div><div class="stat"><b>${data.fav.length}</b><span>Favoritas</span></div></div>
       <h2>Tema de color</h2>
@@ -477,9 +530,11 @@ function render(){
       </div>
       <div class="count" id="themeName"></div>
       <h2>Efecto Liquid Glass</h2>
-      <div class="row" id="glassRow"><div class="art">◐</div><div class="t"><b>Liquid Glass</b><span>Transparente, como en iPhone</span></div><button class="glassBtn" id="glassBtn" aria-label="Activar o desactivar Liquid Glass">Apagado</button></div>`;
+      <div class="row" id="glassRow"><div class="art">◐</div><div class="t"><b>Liquid Glass</b><span>Transparente, como en iPhone</span></div><button class="glassBtn" id="glassBtn" aria-label="Activar o desactivar Liquid Glass">Apagado</button></div>
+      <h2>Canciones ocultas</h2>
+      <div class="row"><div class="art">◌</div><div class="t"><b>Canciones ocultas</b><span>${hiddenSet.size} oculta(s) — no se borró ningún archivo</span></div><button class="glassBtn" id="unhideBtn">Mostrar todas</button></div>`;
   }
-  if(view.t==='profile'){$$('#lib .themeDot').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.theme);toast('Tema '+THEMES[themeName].name);paint()});applyTheme(themeName);const gb=$('#glassBtn');if(gb){gb.onclick=()=>{applyGlass(!glassOn);toast(glassOn?'Liquid Glass encendido':'Liquid Glass apagado');};gb.textContent=glassOn?'Encendido':'Apagado';gb.classList.toggle('on',glassOn);}}
+  if(view.t==='profile'){$$('#lib .themeDot').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.theme);toast('Tema '+THEMES[themeName].name);paint()});applyTheme(themeName);const gb=$('#glassBtn');if(gb){gb.onclick=()=>{applyGlass(!glassOn);toast(glassOn?'Liquid Glass encendido':'Liquid Glass apagado');};gb.textContent=glassOn?'Encendido':'Apagado';gb.classList.toggle('on',glassOn);}const ub=$('#unhideBtn');if(ub)ub.onclick=()=>{hiddenSet.clear();saveHidden();toast('Se mostraron todas las canciones');render();};}
   $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===view.t||(b.dataset.t==='player'&&$('#full').classList.contains('open'))));
   if(artObs)artObs.disconnect();
   observeArts();
@@ -623,7 +678,7 @@ function showTrack(){
   fetchArt(s);
   $('#mini').style.display='flex';
   if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.title,artist:s.artist,album:s.album,artwork:s.cover?[{src:s.cover}]:[]});
-  favUI();loadLyr(s);paint();
+  favUI();loadLyr(s);paint();applySpeed();
 }
 function favUI(){
   const s=q[qi];
@@ -636,7 +691,7 @@ $('#bFav').onclick=()=>{
   if(i>=0){data.fav.splice(i,1);toast('Quitado de favoritos')}else{data.fav.push(s.id);toast('Añadido a favoritos')}
   save();favUI();if(view.t==='lib')render();
 };
-function shareCurrent(){const s=q[qi];if(!s)return;const t=s.title+' — '+s.artist;if(NAT&&M&&M.share)M.share({text:t});else if(navigator.share)navigator.share({text:t}).catch(()=>{});}
+function shareCurrent(){const s=q[qi];if(!s)return;const t=s.title+' — '+s.artist;if(NAT&&M&&M.share){M.share({text:t});return}if(navigator.share){navigator.share({text:t,title:'Nova Música'}).catch(()=>{})}else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>toast('Copiado: '+t)).catch(()=>toast(t))}else toast(t);}
 $('#bShare').onclick=()=>shareCurrent();
 $('#bMenu').onclick=e=>{e.stopPropagation();const m=$('#menu');m.hidden=!m.hidden;};
 document.addEventListener('click',e=>{const m=$('#menu');if(m&&!m.hidden&&!m.contains(e.target)&&!$('#bMenu').contains(e.target))m.hidden=true;});
@@ -644,6 +699,147 @@ $('#mPhoto').onclick=()=>{$('#menu').hidden=true;openPhoto();};
 $('#mShare').onclick=()=>{$('#menu').hidden=true;shareCurrent();};
 $('#mLetra').onclick=()=>{$('#menu').hidden=true;showPanel('l');};
 $('#mCola').onclick=()=>{$('#menu').hidden=true;showPanel('q');};
+
+/* ---------- 2.13: visualizador, velocidad, temporizador, listas, ocultar ---------- */
+/* Visualizador: dibuja con el nivel que ya trae la app (nativo
+   dispatchAudioLevel en el teléfono, respiración suave en web). */
+const VIZ_STYLES=['armonia','rebote','ascenso','flujo'];
+let vizOn=true, vizStyle='armonia';
+try{vizOn=localStorage.getItem('mi-musica-viz')!=='0';vizStyle=localStorage.getItem('mi-musica-viz-style')||'armonia'}catch(e){}
+if(!VIZ_STYLES.includes(vizStyle))vizStyle='armonia';
+let speed=1;
+try{speed=+localStorage.getItem('mi-musica-speed')||1}catch(e){}
+if(![0.5,0.75,1,1.25,1.5,2].includes(speed))speed=1;
+function applySpeed(){
+  try{a.playbackRate=speed}catch(e){}
+  /* El puente nativo sí tiene setSpeed desde la 2.13, así que en el
+     teléfono también cambia la velocidad del reproductor nativo. */
+  if(NAT&&M&&M.setSpeed)M.setSpeed({rate:speed}).catch(()=>{});
+}
+/* Canciones ocultas: solo se esconden de las listas, el archivo sigue
+   en el teléfono. Se pueden mostrar todas desde Perfil. */
+let hiddenSet=new Set();
+try{hiddenSet=new Set(JSON.parse(localStorage.getItem('mi-musica-hidden')||'[]'))}catch(e){}
+const saveHidden=()=>{try{localStorage.setItem('mi-musica-hidden',JSON.stringify([...hiddenSet]))}catch(e){}};
+const isHidden=s=>s&&hiddenSet.has(s.id);
+/* Listas de reproducción guardadas en el teléfono. */
+let playlists=[];
+try{playlists=JSON.parse(localStorage.getItem('mi-musica-playlists')||'[]')}catch(e){}
+if(!Array.isArray(playlists))playlists=[];
+const savePlaylists=()=>{try{localStorage.setItem('mi-musica-playlists',JSON.stringify(playlists))}catch(e){}};
+/* Temporizador para dormir: sigue corriendo entre canciones hasta que
+   suena o se apaga. Se guarda con su hora de fin para que sobreviva
+   a cerrar y volver a abrir la app. */
+let sleepEnd=0, sleepMins=0;
+try{const sv=JSON.parse(localStorage.getItem('mi-musica-sleep')||'null');if(sv&&sv.end>Date.now()){sleepEnd=sv.end;sleepMins=sv.mins}}catch(e){}
+const saveSleep=()=>{try{localStorage.setItem('mi-musica-sleep',JSON.stringify(sleepEnd?{mins:sleepMins,end:sleepEnd}:null))}catch(e){}};
+function sleepLeft(){return sleepEnd?Math.max(0,Math.ceil((sleepEnd-Date.now())/60000)):0}
+function updateSleepLabel(){const b=$('#mSleep');if(b)b.textContent=sleepEnd?('Temporizador para dormir ('+sleepLeft()+' min)'):'Temporizador para dormir';}
+function setSleep(mins){
+  if(!mins){sleepEnd=0;sleepMins=0;saveSleep();toast('Temporizador apagado');updateSleepLabel();return}
+  sleepMins=mins;sleepEnd=Date.now()+mins*60000;saveSleep();
+  toast('Se pausará en '+mins+' min');updateSleepLabel();
+}
+setInterval(()=>{
+  if(sleepEnd&&Date.now()>=sleepEnd){
+    sleepEnd=0;sleepMins=0;saveSleep();updateSleepLabel();
+    a.pause();toast('Temporizador: música en pausa');paint();
+  }
+},5000);
+/* Visualizador: 4 estilos, todos con el mismo nivel de la música. */
+function drawViz(){
+  const cv=$('#viz');if(!cv)return;
+  cv.style.display=vizOn?'block':'none';
+  if(!vizOn)return;
+  const ctx=cv.getContext('2d');if(!ctx)return;
+  const W=cv.width,H=cv.height,t=performance.now()/1000,lv=level||0;
+  const c1=window.__acc||'#7C5CFF';
+  ctx.clearRect(0,0,W,H);
+  if(vizStyle==='armonia'){
+    const g=ctx.createLinearGradient(0,0,W,0);g.addColorStop(0,c1);g.addColorStop(1,'#EC4899');
+    ctx.beginPath();ctx.moveTo(0,H);
+    for(let x=0;x<=W;x+=6){const y=H*0.62-Math.sin(x*0.018+t*2.2)*H*0.2*(0.35+lv)-Math.sin(x*0.045-t*3.4)*H*0.09*lv;ctx.lineTo(x,y)}
+    ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle=g;ctx.globalAlpha=0.85;ctx.fill();ctx.globalAlpha=1;
+  }else if(vizStyle==='rebote'){
+    const n=26,bw=W/n;
+    for(let i=0;i<n;i++){const h=Math.max(4,(0.12+0.88*Math.abs(Math.sin(t*3.2+i*0.85)))*(0.25+lv)*H);ctx.fillStyle=i%2?c1:'#EC4899';ctx.fillRect(i*bw+2,H-h,bw-4,h);}
+  }else if(vizStyle==='ascenso'){
+    const n=26,bw=W/n;
+    for(let i=0;i<n;i++){const env=i/n;const h=Math.max(4,env*(0.35+0.65*lv)*H*(0.6+0.4*Math.sin(t*2+i*0.7)));ctx.fillStyle=c1;ctx.fillRect(i*bw+2,H-h,bw-4,h);}
+  }else{ /* flujo */
+    ctx.lineWidth=3;ctx.lineCap='round';
+    ctx.strokeStyle=c1;ctx.beginPath();
+    for(let x=0;x<=W;x+=6){const y=H*0.5+Math.sin(x*0.02+t*2.6)*H*0.28*(0.3+lv);if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}
+    ctx.stroke();
+    ctx.strokeStyle='#EC4899';ctx.beginPath();
+    for(let x=0;x<=W;x+=6){const y=H*0.55+Math.sin(x*0.02+t*2.6+1.4)*H*0.22*(0.3+lv);if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}
+    ctx.stroke();
+  }
+}
+function syncVizSheet(){
+  const t=$('#vizToggle');
+  if(t){t.classList.toggle('on',vizOn);t.textContent=vizOn?'Encendido':'Apagado';}
+  $$('#vizSheet .vizStyle').forEach(b=>b.classList.toggle('on',b.dataset.viz===vizStyle));
+}
+function openVizSheet(){$('#vizSheet').hidden=false;syncVizSheet();}
+function hideCurrent(msg){
+  const s=q[qi];if(!s)return;
+  hiddenSet.add(s.id);saveHidden();
+  toast(msg||'Canción oculta');
+  if(view.t==='home')renderList();else if(view.t==='lib'||view.t==='detail')render();
+}
+function openPlPanel(){
+  const p=$('#plPanel'),s=q[qi];
+  if(!s){toast('Toca una canción primero');return}
+  $('#plList').innerHTML=playlists.length?playlists.map((pl,i)=>`<button class="plItem" data-i="${i}"><b>${esc(pl.name)}</b><span>${pl.songs.length} ${pl.songs.length===1?'canción':'canciones'}</span></button>`).join(''):'<div class="count">Aún no tienes listas</div>';
+  $$('#plList .plItem').forEach(b=>b.onclick=()=>{
+    const pl=playlists[+b.dataset.i];
+    if(!pl.songs.includes(s.id)){pl.songs.push(s.id);savePlaylists();toast('Añadida a '+pl.name)}
+    else toast('Ya está en '+pl.name);
+    p.hidden=true;if(view.t==='lib')render();
+  });
+  p.hidden=false;
+}
+$('#mAddList').onclick=()=>{$('#menu').hidden=true;openPlPanel();};
+$('#mViz').onclick=()=>{$('#menu').hidden=true;openVizSheet();};
+$('#mSpeed').onclick=()=>{$('#speedSub').classList.toggle('open');};
+$('#mSleep').onclick=()=>{updateSleepLabel();$('#sleepSub').classList.toggle('open');};
+$('#mRingtone').onclick=()=>{$('#menu').hidden=true;toast('En el teléfono, usa Compartir para enviar el archivo y ponlo como tono desde Ajustes');};
+$('#mHide').onclick=()=>{$('#menu').hidden=true;hideCurrent();};
+$('#mDelete').onclick=()=>{$('#menu').hidden=true;if(confirm('Se ocultará de Nova Música, el archivo seguirá en tu teléfono. ¿Ocultar esta canción?'))hideCurrent('Canción oculta');};
+$$('#speedSub button').forEach(b=>b.onclick=()=>{
+  speed=+b.dataset.speed;
+  try{localStorage.setItem('mi-musica-speed',String(speed))}catch(e){}
+  applySpeed();
+  $$('#speedSub button').forEach(x=>x.classList.toggle('on',x===b));
+  toast(NAT?('Velocidad '+speed+'x (solo en web por ahora)'):'Velocidad '+speed+'x');
+});
+$$('#sleepSub button').forEach(b=>b.onclick=()=>{
+  setSleep(+b.dataset.sleep);
+  $$('#sleepSub button').forEach(x=>x.classList.toggle('on',x===b));
+});
+$('#vizToggle').onclick=()=>{
+  vizOn=!vizOn;
+  try{localStorage.setItem('mi-musica-viz',vizOn?'1':'0')}catch(e){}
+  syncVizSheet();drawViz();
+  toast(vizOn?'Visualizador encendido':'Visualizador apagado');
+};
+$$('#vizSheet .vizStyle').forEach(b=>b.onclick=()=>{
+  vizStyle=b.dataset.viz;
+  try{localStorage.setItem('mi-musica-viz-style',vizStyle)}catch(e){}
+  syncVizSheet();drawViz();
+});
+$('#vizClose').onclick=()=>{$('#vizSheet').hidden=true;};
+$('#plNew').onclick=()=>{
+  const name=prompt('Nombre de la lista:');
+  if(!name)return;
+  const n=name.trim();if(!n)return;
+  playlists.push({name:n,songs:[]});savePlaylists();openPlPanel();
+};
+$('#plClose').onclick=()=>{$('#plPanel').hidden=true;};
+$$('#speedSub button').forEach(x=>x.classList.toggle('on',+x.dataset.speed===speed));
+updateSleepLabel();syncVizSheet();applySpeed();
+
 function jumpTo(i){if(!q[i])return;qi=i;start()}
 function next(auto){
   if(!q.length)return;
@@ -797,6 +993,7 @@ function rgbTick(t){
   const r=document.documentElement.style;
   r.setProperty('--rgb-h',rgbHue.toFixed(1));
   r.setProperty('--rgb-i',level.toFixed(3));
+  drawViz();
   requestAnimationFrame(rgbTick);
 }
 requestAnimationFrame(rgbTick);
