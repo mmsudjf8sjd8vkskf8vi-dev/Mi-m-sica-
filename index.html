@@ -196,7 +196,8 @@ body.glass .phead button{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdr
 .glassBtn.on{background:var(--acc);border-color:var(--acc);box-shadow:0 0 18px rgba(var(--acc-rgb),.6)}
 
 /* ---------- 2.13: visualizador, menú ampliado, hojas ---------- */
-#viz{width:100%;height:56px;margin:12px 0 0;display:block}
+#viz{width:100%;height:96px;margin:12px 0 0;display:block}
+#vizDiag{font-size:11px;color:rgba(255,255,255,.45);text-align:center;margin-top:2px;min-height:14px}
 #menu{max-height:72vh;overflow-y:auto}
 #menu .sub{display:none;flex-wrap:wrap;gap:6px;padding:2px 10px 10px}
 #menu .sub.open{display:flex}
@@ -268,7 +269,8 @@ body.glass .phead button{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdr
   <div class="pbody">
     <div id="cover">♪</div>
     <div class="eq bigEq" id="bigEq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <canvas id="viz" width="600" height="112" aria-label="Visualizador de música"></canvas>
+    <canvas id="viz" width="600" height="192" aria-label="Visualizador de música"></canvas>
+    <div id="vizDiag"></div>
     <div class="tt">
       <div class="tx">
         <div id="fTitle">Sin canción</div>
@@ -499,7 +501,7 @@ function render(){
   }
   else if(view.t==='profile'){
     lib.innerHTML=`<h1>Perfil</h1>
-      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.15</span></div></div>
+      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.16</span></div></div>
       <h2>Tu música</h2>
       <div class="stats"><div class="stat"><b>${songs.length}</b><span>Canciones</span></div><div class="stat"><b>${data.fav.length}</b><span>Favoritas</span></div></div>
       <h2>Tema de color</h2>
@@ -781,10 +783,10 @@ function drawViz(){
     ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle=g;ctx.globalAlpha=0.85;ctx.fill();ctx.globalAlpha=1;
   }else if(vizStyle==='rebote'){
     const n=26,bw=W/n;
-    for(let i=0;i<n;i++){const b=bins[Math.min(31,Math.floor(i/n*32))]||0;const h=Math.max(3,(0.08+0.92*b)*(0.9+0.6*beatPulse)*H);ctx.fillStyle=i%2?c1:'#EC4899';ctx.fillRect(i*bw+2,H-h,bw-4,h);}
+    for(let i=0;i<n;i++){const b=bins[Math.min(31,Math.floor(i/n*32))]||0;const h=Math.max(3,(0.08+0.92*b)*(0.9+0.6*beatPulse)*H);ctx.fillStyle=i%2?c1:'#EC4899';ctx.fillRect(i*bw+1,H-h,bw-2,h);}
   }else if(vizStyle==='ascenso'){
     const n=26,bw=W/n;
-    for(let i=0;i<n;i++){const env=i/n;const b=bins[Math.min(31,Math.floor(i/n*32))]||0;const h=Math.max(3,env*(0.25+0.75*b)*(0.85+0.5*beatPulse)*H);ctx.fillStyle=c1;ctx.fillRect(i*bw+2,H-h,bw-4,h);}
+    for(let i=0;i<n;i++){const env=i/n;const b=bins[Math.min(31,Math.floor(i/n*32))]||0;const h=Math.max(3,env*(0.25+0.75*b)*(0.85+0.5*beatPulse)*H);ctx.fillStyle=c1;ctx.fillRect(i*bw+1,H-h,bw-2,h);}
   }else{ /* flujo */
     const sp=2.6+4*lv;
     ctx.lineWidth=3;ctx.lineCap='round';
@@ -1002,8 +1004,11 @@ applyGlass(glassOn);
 /* ---------- Brillo RGB al ritmo de la música ---------- */
 /* 2.15: el nivel va AL RITMO. Web: AnalyserNode real. Teléfono: bandas
    FFT reales (dispatchAudioFFT, 8 bandas) + nivel RMS cada 80 ms;
-   ataque inmediato, caída lenta, y golpe con umbral bajo. */
-let targetLevel=0, level=0, rgbHue=0, lastLevelAt=0, hasReal=false;
+   ataque inmediato, caída lenta, y golpe con umbral bajo.
+   2.16: offload desactivado y Visualizer recreado por pista/play, con
+   perro guardián si da ceros; la portada late con el golpe y hay una
+   línea de diagnóstico bajo el visualizador. */
+let targetLevel=0, level=0, rgbHue=0, lastLevelAt=0, hasReal=false, lastDiagAt=0;
 window.dispatchAudioLevel=v=>{targetLevel=Math.max(0,Math.min(1,+v||0));lastLevelAt=Date.now();hasReal=true};
 /* 2.15: bandas de frecuencia REALES del teléfono (FFT nativa, 8 bandas).
    Cada banda llena 4 de los 32 bins, con una pequeña variación fija por
@@ -1051,6 +1056,27 @@ function rgbTick(t){
   if(level<beatAvg+0.05)beatArmed=true;
   if(beatArmed&&!a.paused&&level>beatAvg+0.08&&now-lastBeatAt>180){beatPulse=1;lastBeatAt=now;beatArmed=false;}
   beatPulse*=0.90;
+  /* 2.16: en cada golpe, toda la portada late (no solo el canvas).
+     Se usa la propiedad CSS `scale` (no `transform`) para no pelear
+     con la animación de giro del vinilo, y un brillo extra. */
+  try{
+    const cov=$('#cover');
+    if(cov){
+      if(beatPulse>0.05){cov.style.scale=(1+0.05*beatPulse).toFixed(3);cov.style.filter='brightness('+(1+0.35*beatPulse).toFixed(2)+')';}
+      else{cov.style.scale='';cov.style.filter='';}
+    }
+  }catch(e){}
+  /* 2.16: diagnóstico en vivo (1 vez por segundo): si el teléfono no
+     manda datos de audio, aquí se ve en ceros y con los ms creciendo. */
+  if(now-lastDiagAt>1000){
+    lastDiagAt=now;
+    const d=$('#vizDiag');
+    if(d){
+      let bass=0;for(let i=0;i<4;i++)bass+=vizFreq[i]||0;bass/=4;
+      const age=hasReal?Math.max(0,now-lastLevelAt):-1;
+      d.textContent=a.paused?'Visualizador en pausa':('Nivel '+level.toFixed(2)+' · Graves '+bass.toFixed(2)+' · FFT '+(hasFft?'sí':'no')+' · datos hace '+(age<0?'nunca':age+' ms'));
+    }
+  }
   rgbHue=(THEMES[themeName]?THEMES[themeName].hue:0);
   const r=document.documentElement.style;
   r.setProperty('--rgb-h',rgbHue.toFixed(1));

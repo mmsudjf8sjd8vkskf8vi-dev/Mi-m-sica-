@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 26
-              versionName '2.15'
+              versionCode 27
+              versionName '2.16'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -255,6 +255,7 @@ jobs:
           import androidx.media3.common.MediaMetadata;
           import androidx.media3.common.Player;
           import androidx.media3.exoplayer.ExoPlayer;
+          import androidx.media3.exoplayer.audio.AudioOffloadPreferences;
           import androidx.media3.session.MediaSession;
           import org.json.JSONArray;
           import org.json.JSONObject;
@@ -283,6 +284,26 @@ jobs:
             public static float lastLevel = 0f;
             // 2.15: bandas FFT reales (8) para el visualizador de la página.
             public static float[] lastFft = new float[8];
+            // 2.16: diagnóstico del Visualizer — última vez (reloj
+            // monótono) que llegó audio real (nivel o FFT > 0.01), y
+            // última vez que se intentó recrearlo, para no recrearlo
+            // en bucle cada medio segundo.
+            public static long lastVizDataAt = 0;
+            public static long lastVizRecreateAt = 0;
+            public static float maxFft() { float m = 0; for (float b : lastFft) if (b > m) m = b; return m; }
+            public static void releaseVisualizer() { try { if (visualizer != null) { visualizer.setEnabled(false); visualizer.release(); visualizer = null; } } catch (Exception e) { visualizer = null; } }
+            public static void recreateVisualizer() {
+              // No recrear más de una vez cada 3 s (el perro guardián y
+              // los cambios de pista pueden pedirlo a la vez).
+              long now = android.os.SystemClock.elapsedRealtime();
+              if (now - lastVizRecreateAt < 3000) return;
+              lastVizRecreateAt = now;
+              releaseVisualizer();
+              // Esperar ~250 ms: la sesión de audio del reproductor
+              // debe estar válida antes de enganchar el Visualizer,
+              // si no da todo ceros.
+              mainHandler.postDelayed(new Runnable() { @Override public void run() { ensureVisualizer(); } }, 250);
+            }
             public static MainActivity activity;
             public static MusicService instance = null;
             // Foto en la notificación: caché de la portada de la canción actual.
@@ -304,11 +325,27 @@ jobs:
             void initPlayer() {
               if (player != null) return;
               try {
-                player = new ExoPlayer.Builder(this).build();
+                // 2.16: audio offload DESACTIVADO. Con offload, el audio se
+                // decodifica en hardware y el Visualizer no ve nada (todo
+                // ceros) en muchos teléfonos (Vivo incluido). Sin offload
+                // la decodificación es por software y el Visualizer sí
+                // puede capturar la forma de onda y el FFT.
+                player = new ExoPlayer.Builder(this)
+                  .setAudioOffloadPreferences(new AudioOffloadPreferences.Builder()
+                    .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                    .build())
+                  .build();
                 player.addListener(new Player.Listener() {
-                  @Override public void onIsPlayingChanged(boolean p) { if (p) ensureVisualizer(); updateNotification(); pushState(); }
+                  // 2.16: al darle play, el Visualizer viejo se suelta y se
+                  // crea uno nuevo con un pequeño retraso, para que la
+                  // sesión de audio ya sea válida. Crear el Visualizer
+                  // antes de que suene de verdad da todo ceros.
+                  @Override public void onIsPlayingChanged(boolean p) { if (p) recreateVisualizer(); updateNotification(); pushState(); }
                   @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
                     if (player != null) currentIndex = player.getCurrentMediaItemIndex();
+                    // 2.16: entre canciones la sesión de audio puede
+                    // cambiar; recrear el Visualizer para la nueva pista.
+                    recreateVisualizer();
                     updateNotification(); pushState();
                   }
                   @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos, Player.PositionInfo newPos, int reason) { pushState(); }
@@ -335,7 +372,17 @@ jobs:
                 tintForceRefresh = true;
                 // Mandar la posición a la página cada medio segundo para que la
                 // barrita avance, aunque el temporizador de la página no dispare.
-                pushTick = new Runnable() { @Override public void run() { ensureVisualizer(); pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
+                // 2.16: perro guardián del Visualizer. Si suena música pero
+                // llevan más de 2 s sin llegar datos de audio (todo ceros),
+                // el Visualizer está muerto: se suelta y se recrea. Sin
+                // esto, un Visualizer creado con sesión inválida se queda
+                // muerto para siempre y el visualizador se ve plano.
+                pushTick = new Runnable() { @Override public void run() {
+                  if (player != null && player.isPlaying()) {
+                    if (visualizer == null) ensureVisualizer();
+                    else if (lastVizDataAt > 0 && android.os.SystemClock.elapsedRealtime() - lastVizDataAt > 2000 && lastLevel <= 0.01f && maxFft() <= 0.01f) recreateVisualizer();
+                  }
+                  pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
                 mainHandler.postDelayed(pushTick, 500);
                 // Nivel de audio para el brillo RGB y el visualizador:
                 // manda el volumen real de la música a la página cada
@@ -460,6 +507,8 @@ jobs:
                       for (byte b : wf) { int x = (b & 0xFF) - 128; sum += x * x; }
                       float rms = (float) Math.sqrt(sum / (double) wf.length) / 128f;
                       lastLevel = Math.min(1f, rms * 2.2f);
+                      // 2.16: marcar que llegó audio real (para el perro guardián).
+                      if (lastLevel > 0.01f) lastVizDataAt = android.os.SystemClock.elapsedRealtime();
                     } catch (Exception e) {}
                   }
                   // 2.15: FFT real — 8 bandas de frecuencia (graves a agudos)
@@ -488,6 +537,8 @@ jobs:
                         out[b] = Math.max(0f, Math.min(1f, (float) Math.sqrt(Math.max(0f, m))));
                       }
                       lastFft = out;
+                      // 2.16: marcar que llegó audio real (para el perro guardián).
+                      if (maxFft() > 0.01f) lastVizDataAt = android.os.SystemClock.elapsedRealtime();
                     } catch (Exception e) {}
                   }
                 }, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, true, true);
