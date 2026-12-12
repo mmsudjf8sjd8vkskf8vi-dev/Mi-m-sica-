@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 18
-              versionName '2.7'
+              versionCode 19
+              versionName '2.8'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -91,6 +91,7 @@ jobs:
           dependencies {
             implementation 'androidx.appcompat:appcompat:1.7.0'
             implementation 'androidx.core:core:1.13.1'
+            implementation 'androidx.palette:palette:1.0.0'
             implementation 'androidx.media:media:1.7.0'
             implementation 'androidx.media3:media3-exoplayer:1.4.1'
             implementation 'androidx.media3:media3-session:1.4.1'
@@ -242,6 +243,7 @@ jobs:
           import android.provider.MediaStore;
           import androidx.annotation.Nullable;
           import androidx.core.app.NotificationCompat;
+          import androidx.palette.graphics.Palette;
           import androidx.media3.common.MediaItem;
           import androidx.media3.common.MediaMetadata;
           import androidx.media3.common.Player;
@@ -709,11 +711,47 @@ jobs:
               return PendingIntent.getService(this, action.hashCode(), i, flags);
             }
 
+            // Color de la notificación según la foto de la canción (2.8):
+            // se saca el color dominante/vibrante de la portada con Palette;
+            // si Palette no devuelve nada, se calcula el color promedio de
+            // la foto; si no hay foto, violeta Nova. Nunca lanza excepciones.
+            public static int notificationColor(Bitmap artBmp) {
+              final int NOVA = 0xFF7C5CFF;
+              if (artBmp == null || artBmp.isRecycled()) return NOVA;
+              try {
+                androidx.palette.graphics.Palette p = androidx.palette.graphics.Palette.from(artBmp).generate();
+                int c = p.getVibrantColor(0);
+                if (c == 0) c = p.getDominantColor(0);
+                if (c == 0) c = p.getDarkVibrantColor(0);
+                if (c == 0) c = p.getLightVibrantColor(0);
+                if (c != 0) return c | 0xFF000000;
+              } catch (Exception e) {}
+              try {
+                int w = artBmp.getWidth(), h = artBmp.getHeight();
+                long r = 0, g = 0, b = 0, n = 0;
+                int stepX = Math.max(1, w / 16), stepY = Math.max(1, h / 16);
+                for (int y = 0; y < h; y += stepY) {
+                  for (int x = 0; x < w; x += stepX) {
+                    int px = artBmp.getPixel(x, y);
+                    r += (px >> 16) & 0xFF; g += (px >> 8) & 0xFF; b += px & 0xFF; n++;
+                  }
+                }
+                if (n > 0) {
+                  int cr = (int) (r / n), cg = (int) (g / n), cb = (int) (b / n);
+                  if (cr + cg + cb < 24 || cr + cg + cb > 720) return NOVA;
+                  return 0xFF000000 | (cr << 16) | (cg << 8) | cb;
+                }
+              } catch (Exception e) {}
+              return NOVA;
+            }
+
             private Notification buildNotification(String title, String artist, Bitmap artBmp) {
               boolean playing = player != null && player.isPlaying();
               NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setLargeIcon(artBmp != null ? artBmp : BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
+                .setColor(notificationColor(artBmp))
+                .setColorized(true)
                 .setContentTitle(title)
                 .setContentText(artist)
                 .setOngoing(true)
