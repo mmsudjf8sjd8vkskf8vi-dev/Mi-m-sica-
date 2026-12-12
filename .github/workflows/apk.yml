@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 20
-              versionName '2.9'
+              versionCode 21
+              versionName '2.10'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -234,6 +234,11 @@ jobs:
           import android.database.Cursor;
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
+          import android.graphics.Canvas;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.RectF;
+          import java.io.ByteArrayOutputStream;
           import android.media.MediaMetadataRetriever;
           import android.net.Uri;
           import android.os.Build;
@@ -280,6 +285,9 @@ jobs:
             public static long lastArtId = -1;
             public static Bitmap lastArtBmp = null;
             public static String lastArtCover = null;
+            // Arte teñido para el reproductor del sistema (2.10): clave de
+            // la canción a la que ya se le puso artwork teñido en la sesión.
+            public static String lastTintKey = null;
             // DIAGNÓSTICO: si onCreate falla, aquí queda el error para reportarlo.
             public static String lastError = null;
 
@@ -697,6 +705,8 @@ jobs:
                   title = queue.get(idx).optString("title", title); artist = queue.get(idx).optString("artist", artist);
                   long sid = queue.get(idx).optLong("id", -1);
                   if (sid > 0) artBmp = artBitmapFor(this, sid, queue.get(idx).optString("cover", ""));
+                  // Arte teñido para la tarjeta del sistema (2.10).
+                  try { updateSessionArtwork(artBmp, sid + "|" + queue.get(idx).optString("cover", "")); } catch (Exception e) {}
                 } catch (Exception e) {}
               }
               Notification n = buildNotification(title, artist, artBmp);
@@ -709,6 +719,76 @@ jobs:
               i.setAction(action);
               int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
               return PendingIntent.getService(this, action.hashCode(), i, flags);
+            }
+
+            // Arte teñido para el reproductor DEL TELÉFONO (2.10): la tarjeta
+            // gris de arriba (notificaciones / pantalla de bloqueo) la dibuja
+            // el sistema (Vivo/Android), no Nova, y saca su color del artwork
+            // de la MediaSession. Como la portada sola es una imagen pequeña,
+            // el sistema la ve sobre fondo claro y deja la tarjeta gris. Aquí
+            // se construye un artwork cuadrado 512x512 lleno del color
+            // dominante de la portada, con la portada centrada encima (70%),
+            // para que al extraer el color el sistema vea sobre todo ese
+            // color. Nunca lanza excepciones; si algo falla, devuelve la
+            // portada original o null.
+            public static Bitmap tintedArtwork(Bitmap art, int colour) {
+              try {
+                final int S = 512;
+                Bitmap out = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(out);
+                Paint p = new Paint();
+                p.setColor(colour | 0xFF000000);
+                c.drawRect(0, 0, S, S, p);
+                if (art != null && !art.isRecycled()) {
+                  // Fondo: la misma portada estirada a todo el lienzo, tenue,
+                  // para que el color no sea un plano liso.
+                  Paint bg = new Paint();
+                  bg.setAlpha(70);
+                  c.drawBitmap(art, null, new RectF(0, 0, S, S), bg);
+                  Paint veil = new Paint();
+                  veil.setColor(colour | 0xFF000000);
+                  veil.setAlpha(80);
+                  c.drawRect(0, 0, S, S, veil);
+                  // Portada centrada, 70% del lado, con esquinas redondeadas.
+                  float m = S * 0.15f;
+                  float r = S * 0.06f;
+                  Path clip = new Path();
+                  clip.addRoundRect(new RectF(m, m, S - m, S - m), r, r, Path.Direction.CW);
+                  c.save();
+                  c.clipPath(clip);
+                  c.drawBitmap(art, null, new RectF(m, m, S - m, S - m), null);
+                  c.restore();
+                }
+                return out;
+              } catch (Exception e) { return art; }
+            }
+
+            // Pone el artwork teñido en el MediaItem actual de la sesión, que
+            // es lo que lee el reproductor del sistema para pintar su tarjeta.
+            // Se hace una sola vez por canción (lastTintKey) y ANTES de
+            // reemplazar, para que el evento que dispara el reemplazo no
+            // vuelva a entrar en bucle. replaceMediaItem conserva la posición
+            // de reproducción del ítem actual.
+            public static void updateSessionArtwork(Bitmap artBmp, String key) {
+              try {
+                if (player == null || key == null || key.equals(lastTintKey)) return;
+                int idx = player.getCurrentMediaItemIndex();
+                if (idx < 0) return;
+                MediaItem cur = player.getCurrentMediaItem();
+                if (cur == null) return;
+                Bitmap tinted = tintedArtwork(artBmp, notificationColor(artBmp));
+                if (tinted == null || tinted.isRecycled()) return;
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                tinted.compress(Bitmap.CompressFormat.JPEG, 90, baos);
+                byte[] data = baos.toByteArray();
+                if (data == null || data.length == 0) return;
+                lastTintKey = key;
+                MediaMetadata mm = cur.mediaMetadata.buildUpon()
+                  .setArtworkData(data, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                  .build();
+                MediaItem ni = cur.buildUpon().setMediaMetadata(mm).build();
+                player.replaceMediaItem(idx, ni);
+              } catch (Exception e) {}
             }
 
             // Color de la notificación según la foto de la canción (2.8):
