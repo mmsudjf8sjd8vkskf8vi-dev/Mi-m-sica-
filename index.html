@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0B0B1A">
+<meta name="theme-color" content="#050510">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Nova Música</title>
 <style>
@@ -221,6 +221,331 @@ body.glass .phead button{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdr
 .plItem{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:12px 14px;text-align:left;color:#fff}
 .plItem span{color:var(--mut);font-size:13px}
 .plNew{width:100%;padding:12px;border-radius:14px;background:rgba(var(--acc-rgb),.2);border:1px solid rgba(var(--acc-rgb),.5);font-weight:700;color:#fff}
+
+/* ================================================================
+   REDISEÑO — Nova Música (capa de diseño, v2.23)
+   Solo CSS. No se tocó HTML ni JS. Esta capa va después del CSS
+   original, así que gana por cascada con la misma especificidad.
+   Acento morado #7C5CFF conservado; se refuerza con superficies
+   más suaves, más aire, tipografía más jerárquica y sombras
+   difusas tipo Apple Music / Lark Player.
+   ================================================================ */
+
+/* --- Tokens: fondo más profundo, superficies y radios unificados --- */
+:root{
+  --bg:#0A0A13;
+  --fg:#F5F3FF;
+  --mut:rgba(255,255,255,.60);
+  --surface:rgba(255,255,255,.05);
+  --surface-2:rgba(255,255,255,.08);
+  --edge:rgba(255,255,255,.09);
+  --radius-lg:24px;
+  --radius-md:20px;
+  --shadow-soft:0 16px 40px rgba(0,0,0,.45);
+  --shadow-lift:0 24px 56px rgba(0,0,0,.55);
+}
+
+html,body{
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  background:
+    radial-gradient(1200px 560px at 50% -8%, rgba(var(--acc-rgb),.13), transparent 62%),
+    var(--bg);
+}
+
+/* --- Biblioteca: columna centrada, más aire, jerarquía clara --- */
+#lib{
+  max-width:780px;
+  margin:0 auto;
+  padding:calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 264px);
+}
+h1{font-size:34px;font-weight:800;letter-spacing:-.9px;margin:14px 4px 8px}
+h2{font-size:11px;font-weight:700;letter-spacing:2.2px;color:rgba(255,255,255,.5);margin:34px 4px 12px}
+.subhead{font-size:15px;margin:0 4px 10px}
+.count{font-size:13.5px}
+
+/* --- Buscador: campo más alto, foco con anillo morado suave --- */
+.searchWrap{padding:2px 8px 2px 18px;background:var(--surface-2);border-color:rgba(255,255,255,.11);box-shadow:0 10px 28px rgba(0,0,0,.28)}
+.searchWrap:focus-within{border-color:rgba(var(--acc-rgb),.65);box-shadow:0 0 0 4px rgba(var(--acc-rgb),.16),0 10px 28px rgba(0,0,0,.28)}
+.searchWrap .search{padding:14px 10px 14px 0;font-size:16.5px}
+.search{padding:14px 20px}
+
+/* --- Filas de canciones: más legibles, arte mayor, estado activo claro --- */
+.row{gap:14px;padding:12px 14px;border-radius:var(--radius-md);background:var(--surface);border:1px solid rgba(255,255,255,.07);margin-bottom:10px}
+.row b{font-size:17px;font-weight:650;letter-spacing:-.25px}
+.row span{font-size:14px;line-height:1.35}
+.row .lt{font-size:10.5px;padding:3px 8px;margin-top:4px}
+.row .x{width:42px;height:42px}
+.row.on{background:rgba(var(--acc-rgb),.13);border-color:rgba(var(--acc-rgb),.55);box-shadow:0 8px 24px rgba(var(--acc-rgb),.14)}
+#lib .art{width:60px;height:60px;border-radius:18px}
+#list .art{width:64px;height:64px;border-radius:18px;font-size:26px}
+.art{box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 6px 18px rgba(0,0,0,.35)}
+@media (hover:hover){ .row:hover{background:rgba(255,255,255,.08)} }
+
+/* --- Hero "Reproduciendo ahora": tarjeta con tinte morado --- */
+.hero{gap:16px;margin:18px 4px 10px;padding:16px;border-radius:var(--radius-lg);background:linear-gradient(135deg,rgba(var(--acc-rgb),.18),rgba(255,255,255,.04) 60%);border:1px solid rgba(var(--acc-rgb),.28);box-shadow:var(--shadow-soft)}
+.hero .art{width:76px;height:76px;border-radius:20px}
+.hero .t b{font-size:19px;letter-spacing:-.3px}
+.hero .t span{font-size:14.5px}
+.hero .t .sub{font-size:11px;letter-spacing:1.8px}
+
+/* --- Perfil: estadísticas y temas con más respiración --- */
+.stats{gap:12px;margin-top:14px}
+.stat{padding:18px 12px;border-radius:var(--radius-md);background:var(--surface);border:1px solid var(--edge)}
+.stat b{font-size:24px}
+.stat span{font-size:12.5px}
+.themeDots{gap:14px;padding:8px 4px 6px}
+.themeDot{width:48px;height:48px}
+.themeDot.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--acc),0 0 20px rgba(var(--acc-rgb),.6)}
+.back{padding:11px 18px;font-size:15.5px}
+.glassBtn{padding:11px 18px;font-size:14px;background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.24)}
+
+/* --- Pestañas inferiores: dock flotante tipo app moderna --- */
+#tabs{
+  left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 10px);
+  height:calc(64px + env(safe-area-inset-bottom));
+  padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+  border-radius:28px;
+  background:rgba(16,16,25,.88);
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 16px 40px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08);
+}
+#tabs button{border-radius:18px;margin:2px;font-size:10.5px;gap:4px}
+#tabs button svg{width:24px;height:24px}
+#tabs button.on{color:var(--acc2);background:rgba(var(--acc-rgb),.16)}
+#tabs button[data-t="player"].on svg{width:42px;height:42px;padding:8px;box-shadow:0 6px 20px rgba(var(--acc-rgb),.55)}
+
+/* --- Mini reproductor: tarjeta flotante, arte mayor, progreso fino --- */
+#mini{
+  left:14px;right:14px;bottom:calc(env(safe-area-inset-bottom) + 96px);
+  height:72px;border-radius:24px;padding:8px 16px 8px 8px;gap:14px;
+  background:rgba(22,22,33,.92);
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 16px 40px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.10);
+}
+#mini .art{width:56px;height:56px;border-radius:16px;font-size:22px}
+#mini .t{font-size:15px;font-weight:650;letter-spacing:-.2px}
+#mini button{width:46px;height:46px;box-shadow:0 6px 20px rgba(var(--acc-rgb),.55),inset 0 2px 4px rgba(255,255,255,.45),inset 0 -2px 5px rgba(0,0,0,.25)}
+#mProg{left:30px;right:30px;bottom:8px;height:3px;background:rgba(255,255,255,.12)}
+.miniEq{height:22px}
+
+/* --- Reproductor completo: fondo degradado, columna centrada --- */
+#full{background:linear-gradient(180deg,#131022 0%,#0B0A14 42%,#000 100%)}
+.phead{padding:calc(env(safe-area-inset-top) + 6px) 20px 0}
+.phead button{width:44px;height:44px;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.pnow{font-size:11px;letter-spacing:3px}
+.pnow span{font-size:11px;letter-spacing:1.6px}
+.pbody{width:100%;max-width:560px;margin:0 auto;padding:20px 24px calc(env(safe-area-inset-bottom) + 110px)}
+
+/* --- Portada: más grande, sombra suave en capas, marco luminoso --- */
+#cover{
+  position:relative;
+  width:min(80vw,340px);
+  margin:12px auto 0;
+  border-radius:30px;
+  border:1px solid rgba(255,255,255,.22);
+  box-shadow:
+    0 32px 64px rgba(0,0,0,.60),
+    0 10px 32px rgba(var(--acc-rgb),.30),
+    inset 0 2px 0 rgba(255,255,255,.30);
+}
+#cover::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,transparent 62%,rgba(0,0,0,.16))}
+#coverBg{opacity:.8;filter:blur(56px) saturate(1.9) brightness(.55);transform:scale(1.28)}
+.bigEq{height:28px;margin:16px auto 0}
+
+/* --- Título / artista / favoritos --- */
+.tt{margin-top:28px;gap:12px}
+#fTitle{font-size:27px;font-weight:800;letter-spacing:-.6px}
+#fArtist{font-size:16px;color:rgba(255,255,255,.68);margin-top:6px}
+#bFav,#bShare{width:44px;height:44px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.18)}
+
+/* --- Visualizador y progreso: tira más alta, slider más grueso --- */
+#viz{height:64px;margin:14px 0 0;opacity:.92}
+#seek{margin-top:24px}
+input[type=range]{height:8px}
+input[type=range]::-webkit-slider-thumb{width:22px;height:22px;box-shadow:0 0 0 5px rgba(var(--acc-rgb),.30),0 2px 10px rgba(0,0,0,.5)}
+input[type=range]::-moz-range-thumb{width:22px;height:22px;box-shadow:0 0 0 5px rgba(var(--acc-rgb),.30),0 2px 10px rgba(0,0,0,.5)}
+.times{font-size:13px;margin-top:10px}
+.times .r{font-weight:600}
+
+/* --- Controles: play grande con glow, secundarios más limpios --- */
+.ctrl{margin-top:30px}
+.ctrl button{width:58px;height:58px}
+#bPlay{
+  width:84px;height:84px;
+  box-shadow:0 16px 38px rgba(var(--acc-rgb),.55),inset 0 2px 6px rgba(255,255,255,.42),inset 0 -3px 8px rgba(0,0,0,.25);
+}
+#bPlay svg{width:38px;height:38px}
+#bShuf,#bRep{color:rgba(255,255,255,.52)}
+#bShuf.on,#bRep.on{color:var(--acc2)}
+
+/* --- Utilidades: control segmentado tipo píldora --- */
+.utils{margin-top:32px;padding:6px;gap:4px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.utils button{flex:1;padding:12px 4px;border-radius:999px;font-size:11.5px;font-weight:600;gap:5px}
+.utils button svg{width:22px;height:22px}
+.utils button.on{color:#fff;background:rgba(var(--acc-rgb),.24);box-shadow:0 4px 14px rgba(var(--acc-rgb),.25)}
+.volRow{margin-top:22px;gap:12px}
+
+/* --- Letra, cola y ecualizador: tarjetas con más padding --- */
+#lyrCard{margin-top:28px;border-radius:var(--radius-lg);padding:20px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09)}
+#lyrCard .lh b{letter-spacing:2.5px}
+#lyrText{font-size:17px;line-height:1.65}
+#lyrLine{margin:28px 4px 12px;padding:12px 18px;font-size:17px;font-weight:650;background:rgba(20,20,30,.62);border:1px solid rgba(255,255,255,.14)}
+#qPanel,#eqPanel{margin-top:28px}
+.eqBtns{gap:10px}
+.eqBtns button{padding:11px 20px;font-size:14.5px;font-weight:650;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14)}
+.eqBtns button.on{box-shadow:0 6px 20px rgba(var(--acc-rgb),.5)}
+
+/* --- Menú y hojas inferiores: radios mayores, tirador de arrastre --- */
+#menu{min-width:212px;border-radius:22px;padding:10px;background:rgba(22,22,31,.97);border:1px solid rgba(255,255,255,.12);box-shadow:0 24px 56px rgba(0,0,0,.6)}
+#menu button{padding:13px 16px;border-radius:12px;font-size:15.5px}
+#menu .sub button{padding:9px 14px}
+#vizSheet,#plPanel{border-radius:28px 28px 0 0;padding:22px 22px calc(env(safe-area-inset-bottom) + 26px);background:rgba(20,20,29,.98);border-top:1px solid rgba(255,255,255,.16)}
+#vizSheet::before,#plPanel::before{content:'';position:absolute;top:9px;left:50%;transform:translateX(-50%);width:42px;height:4px;border-radius:99px;background:rgba(255,255,255,.28)}
+.sheetHead{font-size:19px;font-weight:750}
+.sheetHead button{width:38px;height:38px;background:rgba(255,255,255,.09)}
+.vizStyle{min-width:88px;border-radius:18px;padding:12px 8px}
+.plItem{border-radius:16px;padding:14px 16px}
+.sw{width:58px;height:34px}
+.sw::after{width:28px;height:28px}
+
+/* --- Splash, toast y foto: pulido final --- */
+.sLogo{width:96px;height:96px;border-radius:28px;font-size:48px;box-shadow:0 20px 48px rgba(var(--acc-rgb),.5)}
+.sName{font-size:32px;font-weight:800;letter-spacing:-.8px}
+.sSub{font-size:15px}
+#toast{bottom:calc(env(safe-area-inset-bottom) + 182px);padding:12px 20px;font-size:14.5px;font-weight:600;background:rgba(28,28,39,.93);border:1px solid rgba(255,255,255,.16);box-shadow:0 12px 32px rgba(0,0,0,.5)}
+#photoView img{border-radius:20px;box-shadow:0 24px 64px rgba(0,0,0,.7),0 0 56px rgba(var(--acc-rgb),.35)}
+
+/* --- Liquid Glass: conservar el efecto, con los nuevos radios --- */
+body.glass .row,body.glass .hero,body.glass .stat,body.glass #lyrCard,body.glass #menu,body.glass .utils,body.glass .searchWrap{border-radius:22px}
+body.glass #mini{border-radius:24px}
+body.glass #tabs{background:rgba(16,16,25,.55);border:1px solid rgba(255,255,255,.24)}
+body.glass #full{background:linear-gradient(180deg,rgba(19,16,34,.55),rgba(0,0,0,.45))}
+body.glass #cover{border:1px solid rgba(255,255,255,.45)}
+
+/* --- Pantallas anchas: dock y mini centrados, portada algo mayor --- */
+@media (min-width:700px){
+  #lib{max-width:760px}
+  .pbody{max-width:560px}
+  #cover{width:min(62vw,360px)}
+  #tabs{left:50%;right:auto;transform:translateX(-50%);width:min(560px,calc(100% - 24px))}
+  #mini{left:50%;right:auto;transform:translateX(-50%);width:min(560px,calc(100% - 28px))}
+}
+
+
+/* ================= GALAXIA (variante) =================
+   Fondo espacial solo con CSS (sin imágenes externas).
+   Ritmo: todo lo que se mueve sale del audio real vía
+   --rgb-i (nivel) y --beat (golpe), escritos 1 vez por
+   frame en rgbTick. La portada NO cambia de tamaño:
+   solo gira como vinilo (#cover.playing, transform).
+   120 fps: solo transform/opacity animados; blur reducido
+   en lo que se mueve; capas GPU solo donde hace falta. */
+:root{--beat:0;--gal-violet:#8B5CF6;--gal-cyan:#22D3EE}
+
+/* --- Espacio: nebulosa violeta/cian + estrellas (pintado 1 vez, estático) --- */
+html,body{
+  background:
+    radial-gradient(900px 520px at 16% -6%, rgba(139,92,246,.30), transparent 65%),
+    radial-gradient(820px 500px at 90% 32%, rgba(34,211,238,.16), transparent 65%),
+    radial-gradient(720px 520px at 50% 112%, rgba(139,92,246,.18), transparent 60%),
+    #050510;
+}
+body::after{ /* estrellas: capa fija, sin animación, no se repinta por frame */
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.75;
+  background-image:
+    radial-gradient(1px 1px at 20px 30px,#fff,transparent),
+    radial-gradient(1px 1px at 90px 120px,rgba(255,255,255,.8),transparent),
+    radial-gradient(1.5px 1.5px at 160px 60px,#67E8F9,transparent),
+    radial-gradient(1px 1px at 200px 200px,#fff,transparent),
+    radial-gradient(1.5px 1.5px at 40px 180px,#C4B5FD,transparent),
+    radial-gradient(1px 1px at 120px 220px,#fff,transparent);
+  background-size:240px 240px;
+}
+#full{
+  background:
+    radial-gradient(700px 420px at 50% -6%, rgba(139,92,246,.30), transparent 65%),
+    radial-gradient(560px 380px at 90% 88%, rgba(34,211,238,.16), transparent 65%),
+    linear-gradient(180deg,#0A0618 0%,#070512 45%,#02020A 100%);
+}
+/* #coverBg es estático (solo cambia de foto): blur bajado 56px -> 40px para que el cambio de pista cueste menos */
+#coverBg{filter:blur(40px) saturate(1.9) brightness(.55)}
+
+/* --- Glow nebulosa: más fuerte, respira con el nivel real (--rgb-i).
+       Blur bajado 24px -> 18px y solo opacity por variable: no se
+       recalcula layout, solo pintura de una capa aislada. --- */
+#rgbGlow{
+  filter:blur(18px);
+  background:
+    radial-gradient(75% 50% at 50% 8%,hsl(var(--rgb-h),95%,72%,calc(.34 + var(--rgb-i)*.42)),transparent 70%),
+    radial-gradient(60% 42% at 88% 95%,hsl(187,95%,60%,calc(.22 + var(--rgb-i)*.30)),transparent 70%),
+    radial-gradient(50% 38% at 8% 78%,hsl(var(--rgb-h),95%,65%,calc(.16 + var(--rgb-i)*.24)),transparent 70%);
+  opacity:calc(.55 + var(--rgb-i)*.45);
+  will-change:opacity;transform:translateZ(0);
+}
+
+/* --- Anillo órbita alrededor de la portada: pulsa con cada golpe (--beat).
+       La FOTO no se toca: sin scale en #cover, sin rebote (2.21).
+       El anillo gira (transform, órbita) y pulsa con la propiedad
+       `scale` (independiente del transform de la animación). --- */
+#cover{will-change:transform;transition:border-radius .35s ease}
+#cover::before{
+  content:'';position:absolute;inset:-12px;border-radius:inherit;pointer-events:none;z-index:1;
+  border:2px solid rgba(139,92,246,.45);
+  background:
+    radial-gradient(circle 5px at 50% 0%,#22D3EE 0 4px,transparent 5px),
+    radial-gradient(circle 4px at 100% 50%,#A78BFA 0 3px,transparent 4px);
+  box-shadow:0 0 calc(10px + var(--beat)*26px) rgba(34,211,238,.55),0 0 calc(22px + var(--beat)*36px) rgba(139,92,246,.35);
+  opacity:calc(.55 + var(--beat)*.45);
+  scale:calc(1 + var(--beat)*.035);
+  animation:galOrbit 9s linear infinite;
+  will-change:transform,opacity;
+}
+@keyframes galOrbit{to{transform:rotate(360deg)}}
+
+/* --- Visualizador: tira más alta y visible (la FFT real, en drawViz) --- */
+#viz{height:84px;margin:16px 0 0;will-change:transform;transform:translateZ(0);transition:opacity .3s ease}
+body:not(.is-playing) #viz{opacity:.35}
+
+/* --- Botones al ritmo: el pulso va en `scale` + glow, nunca en width/height.
+       :active sigue siendo transform, así que no se pelean. --- */
+#bPlay{
+  will-change:transform;transform:translateZ(0);
+  scale:calc(1 + var(--beat)*.07);
+  box-shadow:0 16px 38px rgba(139,92,246,.55),0 0 calc(18px + var(--beat)*34px) rgba(34,211,238,.55),inset 0 2px 6px rgba(255,255,255,.42),inset 0 -3px 8px rgba(0,0,0,.25);
+}
+#mPlay{scale:calc(1 + var(--beat)*.05)}
+/* Ecualizador decorativo: su brillo/opacidad sigue el golpe; las barritas
+   ya se mueven con su animación de transform (scaleY), nunca con layout. */
+.eq{opacity:calc(.55 + var(--beat)*.45)}
+.bigEq{opacity:calc(.6 + var(--beat)*.4)}
+
+/* --- En pausa todo queda quieto/apagado (--beat decae a 0 y level a 0.02) --- */
+body:not(.is-playing) #cover::before{animation-play-state:paused;opacity:.25}
+body:not(.is-playing) #bPlay,body:not(.is-playing) #mPlay{scale:1}
+body:not(.is-playing) .eq,body:not(.is-playing) .bigEq{opacity:.4}
+body:not(.is-playing) #rgbGlow{opacity:.5}
+
+/* ================= 120 fps =================
+   Regla: animar solo transform y opacity. Nada de width/height/
+   top/left/margin/padding animados. Blur/backdrop-filter bajados
+   en lo que se mueve o es fijo en pantalla; capas GPU solo aquí. */
+button{transition:transform .12s ease,opacity .12s ease}
+.row{transition:transform .12s ease,opacity .12s ease,background-color .12s ease}
+#full{will-change:transform;transition:transform .34s cubic-bezier(.22,.8,.24,1);overscroll-behavior:contain}
+#lib{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#mini,#tabs{will-change:transform;backdrop-filter:blur(12px) saturate(1.3);-webkit-backdrop-filter:blur(12px) saturate(1.3)}
+#menu,#vizSheet,#plPanel{backdrop-filter:blur(12px) saturate(1.3);-webkit-backdrop-filter:blur(12px) saturate(1.3)}
+body.glass #tabs,body.glass #mini{backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4)}
+body.glass #full{background:linear-gradient(180deg,rgba(10,6,24,.55),rgba(2,2,10,.45))}
+#toast{transition:transform .25s ease,opacity .25s ease}
+/* Interruptor: antes animaba `left` (layout); ahora es transform. */
+.sw::after{transition:transform .18s ease;left:3px}
+.sw.on::after{left:3px;transform:translateX(24px)}
+/* La portada gira con transform; el cambio redondo/cuadrado al dar
+   play/pausa es solo border-radius .35s, no ocurre por frame. */
+#cover.playing{will-change:transform}
+
 </style>
 </head>
 <body>
@@ -508,6 +833,7 @@ function render(){
       <h2>Tema de color</h2>
       <div class="themeDots">
         <button class="themeDot" data-theme="nova" style="background:#7C5CFF" aria-label="Nova"><span>Nova</span></button>
+        <button class="themeDot" data-theme="galaxia" style="background:linear-gradient(135deg,#8B5CF6,#22D3EE)" aria-label="Galaxia"><span>Galaxia</span></button>
         <button class="themeDot" data-theme="rojo" style="background:#FF3B30" aria-label="Rojo"><span>Rojo</span></button>
         <button class="themeDot" data-theme="azul" style="background:#3B82F6" aria-label="Azul"><span>Azul</span></button>
         <button class="themeDot" data-theme="verde" style="background:#22C55E" aria-label="Verde"><span>Verde</span></button>
@@ -792,9 +1118,10 @@ function drawViz(){
   const W=cv.width,H=cv.height;
   /* 2.21: sensibilidad x1.8 para que hasta una balada tranquila se
      vea moverse; todo sigue saliendo del audio real, nada inventado. */
-  const bins=vizFreq.map(v=>Math.min(1,v*1.8));
+  const bins=vizFreq.map(v=>Math.min(1,v*2.1)); /* Galaxia: ganancia x2.1 sobre la misma FFT real, sin inventar datos */
   ctx.clearRect(0,0,W,H);
   const WHITE='rgba(255,255,255,0.55)';
+  const GAL_GRAD=(()=>{const g=ctx.createLinearGradient(0,H,0,0);g.addColorStop(0,'#8B5CF6');g.addColorStop(.55,'#A78BFA');g.addColorStop(1,'#22D3EE');return g;})(); /* Galaxia: degradado violeta->cian, creado 1 vez por frame */
   function thinBar(x,y,w,h){if(h<1)h=1;if(ctx.roundRect){ctx.beginPath();ctx.roundRect(x,y,w,h,Math.min(3,w/2));ctx.fill()}else ctx.fillRect(x,y,w,h)}
   /* Curva suave por los puntos (curvas cuadráticas por los puntos
      medios), para que la onda se deslice sin esquinas. */
@@ -806,25 +1133,25 @@ function drawViz(){
        y lenta. Sin relleno, sin color, sin degradado. Si aún no
        llegó la onda del teléfono, se dibuja una onda suave con las
        bandas FFT (nunca una seno con el tiempo). */
-    const N=96, cy=H/2, amp=H*0.35, pts=[];
+    const N=96, cy=H/2, amp=H*0.48, pts=[]; /* Galaxia: onda más alta, misma señal real */
     for(let i=0;i<N;i++){
       let v;
       if(hasWave){v=vizWave[i]||0;}
       else{const b=(bins[Math.min(47,Math.floor(i/2))]||0);v=Math.max(-1,Math.min(1,(b-0.25)*0.9));}
       pts.push([i/(N-1)*W, cy-v*amp]);
     }
-    ctx.strokeStyle=WHITE;ctx.lineWidth=2;ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.strokeStyle=GAL_GRAD;ctx.lineWidth=2.5;ctx.lineCap='round';ctx.lineJoin='round';
     smoothStroke(pts);
   }else if(vizStyle==='rebote'){
     /* 2.23: barritas finas en blanco suave, bajas (máx ~40% de la
        tira), puntas redondeadas, con las 48 bandas FFT reales. */
     const n=48,slot=W/n,bw=5;
-    ctx.fillStyle=WHITE;
-    for(let i=0;i<n;i++){const b=bins[i]||0;const env=0.85+0.15*Math.sin(Math.PI*i/(n-1));const h=Math.max(3,Math.min(H*0.40,env*b*H*0.40*(0.9+0.3*beatPulse)));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
+    ctx.fillStyle=GAL_GRAD;
+    for(let i=0;i<n;i++){const b=bins[i]||0;const env=0.85+0.15*Math.sin(Math.PI*i/(n-1));const h=Math.max(3,Math.min(H*0.58,env*b*H*0.58*(0.9+0.3*beatPulse)));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
   }else if(vizStyle==='ascenso'){
     const n=48,slot=W/n,bw=5;
-    ctx.fillStyle=WHITE;
-    for(let i=0;i<n;i++){const env=0.25+0.75*(i/n);const b=bins[i]||0;const h=Math.max(3,Math.min(H*0.40,env*b*H*0.40*(0.9+0.3*beatPulse)));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
+    ctx.fillStyle=GAL_GRAD;
+    for(let i=0;i<n;i++){const env=0.25+0.75*(i/n);const b=bins[i]||0;const h=Math.max(3,Math.min(H*0.58,env*b*H*0.58*(0.9+0.3*beatPulse)));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
   }else{ /* flujo */
     /* 2.23: colina suave y sutil en blanco: relleno tenue (0.25) y
        una línea fina arriba, baja (máx ~40% de la tira), con las
@@ -834,13 +1161,13 @@ function drawViz(){
       const f=i/(N-1)*47,i0=Math.floor(f),i1=Math.min(47,i0+1),fr=f-i0;
       const b=(bins[i0]||0)*(1-fr)+(bins[i1]||0)*fr;
       const env=0.35+0.65*Math.sin(Math.PI*i/(N-1));
-      pts.push([i/(N-1)*W, base-(0.10+0.30*b)*env*H]);
+      pts.push([i/(N-1)*W, base-(0.10+0.42*b)*env*H]);
     }
     ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(pts[0][0],pts[0][1]);
     for(let i=1;i<pts.length-1;i++){ctx.quadraticCurveTo(pts[i][0],pts[i][1],(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2);}
     ctx.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);ctx.lineTo(W,H);ctx.closePath();
-    ctx.fillStyle='rgba(255,255,255,0.25)';ctx.fill();
-    ctx.strokeStyle=WHITE;ctx.lineWidth=2;ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.fillStyle='rgba(139,92,246,0.35)';ctx.fill();
+    ctx.strokeStyle=GAL_GRAD;ctx.lineWidth=2.5;ctx.lineCap='round';ctx.lineJoin='round';
     smoothStroke(pts);
   }
 }
@@ -992,6 +1319,7 @@ if(!NAT)a.onended=()=>next(true);
 /* Color fijo, sin luces que se mueven: cambia botones, título, portada,
    brillo y corazón al color elegido. Se guarda en el teléfono. */
 const THEMES={
+ galaxia:{name:'Galaxia',acc:'#8B5CF6',acc2:'#22D3EE',hue:262,accRgb:'139,92,246',acc2Rgb:'34,211,238',lightRgb:'221,214,254',dark:'#6D28D9',darkRgb:'109,40,217',midRgb:'76,29,149',deep:'#4C1D95',deepRgb:'76,29,149'},
  nova:{name:'Nova',acc:'#7C5CFF',acc2:'#A78BFA',hue:258,accRgb:'124,92,255',acc2Rgb:'167,139,250',lightRgb:'221,214,254',dark:'#6D28D9',darkRgb:'109,40,217',midRgb:'76,29,149',deep:'#4C1D95',deepRgb:'76,29,149'},
  rojo:{name:'Rojo',acc:'#FF3B30',acc2:'#FF8A80',hue:0,accRgb:'239,68,68',acc2Rgb:'255,138,128',lightRgb:'254,202,202',dark:'#E5484D',darkRgb:'185,28,28',midRgb:'127,29,29',deep:'#C81E1E',deepRgb:'69,10,10'},
  azul:{name:'Azul',acc:'#3B82F6',acc2:'#93C5FD',hue:217,accRgb:'59,130,246',acc2Rgb:'147,197,253',lightRgb:'191,219,254',dark:'#1D4ED8',darkRgb:'29,78,216',midRgb:'30,64,175',deep:'#1E3A8A',deepRgb:'30,58,138'},
@@ -1017,7 +1345,9 @@ const THEMES={
  azulcielo:{name:'Azul cielo',acc:'#38BDF8',acc2:'#7DD3FC',hue:199,accRgb:'56,189,248',acc2Rgb:'125,211,252',lightRgb:'224,242,254',dark:'#0284C7',darkRgb:'2,132,199',midRgb:'12,74,110',deep:'#0C4A6E',deepRgb:'12,74,110'}
 };
 let themeName='rojo';
-try{themeName=localStorage.getItem('mi-musica-theme')||'nova'}catch(e){}
+/* Galaxia: tema por defecto en esta variante. La primera vez fuerza
+   Galaxia; si Alejandro cambia de tema en Perfil, se guarda y se respeta. */
+try{themeName=localStorage.getItem('mi-musica-theme')||'galaxia';if(localStorage.getItem('mi-musica-galaxia-first')!=='1'){themeName='galaxia';}localStorage.setItem('mi-musica-galaxia-first','1');}catch(e){themeName='galaxia';}
 if(!THEMES[themeName])themeName='nova';
 function applyTheme(name){
   const t=THEMES[name]||THEMES.nova;themeName=name;
@@ -1138,6 +1468,7 @@ function rgbTick(t){
   const r=document.documentElement.style;
   r.setProperty('--rgb-h',rgbHue.toFixed(1));
   r.setProperty('--rgb-i',level.toFixed(3));
+  r.setProperty('--beat',beatPulse.toFixed(3)); /* Galaxia: pulso de golpe real (0..1), solo escritura de variable CSS */
   drawViz();
   requestAnimationFrame(rgbTick);
 }
