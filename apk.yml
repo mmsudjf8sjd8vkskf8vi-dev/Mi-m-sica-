@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 22
-              versionName '2.11'
+              versionCode 23
+              versionName '2.12'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -238,6 +238,7 @@ jobs:
           import android.graphics.Paint;
           import android.graphics.Path;
           import android.graphics.RectF;
+          import android.graphics.Color;
           import java.io.ByteArrayOutputStream;
           import android.media.MediaMetadataRetriever;
           import android.net.Uri;
@@ -288,6 +289,10 @@ jobs:
             // Arte teñido para el reproductor del sistema (2.10): clave de
             // la canción a la que ya se le puso artwork teñido en la sesión.
             public static String lastTintKey = null;
+            // 2.12: forzar un refresco del artwork teñido al arrancar el
+            // servicio, aunque la canción que ya suena tenga la misma clave
+            // que la última vez (la app se actualizó con el artwork nuevo).
+            public static boolean tintForceRefresh = true;
             // DIAGNÓSTICO: si onCreate falla, aquí queda el error para reportarlo.
             public static String lastError = null;
 
@@ -321,6 +326,10 @@ jobs:
                 // sigue abierta (sin reproductor) y se reintenta al darle play.
                 try { startForeground(NOTIF_ID, buildNotification("Música", "Listo para sonar", null)); } catch (Exception e) {}
                 initPlayer();
+                // 2.12: al arrancar el servicio, la canción que ya suena debe
+                // recibir el artwork FUERTE aunque su clave coincida con la
+                // de la sesión anterior (antes de la actualización).
+                tintForceRefresh = true;
                 // Mandar la posición a la página cada medio segundo para que la
                 // barrita avance, aunque el temporizador de la página no dispare.
                 pushTick = new Runnable() { @Override public void run() { ensureVisualizer(); pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
@@ -712,7 +721,7 @@ jobs:
                   title = queue.get(idx).optString("title", title); artist = queue.get(idx).optString("artist", artist);
                   long sid = queue.get(idx).optLong("id", -1);
                   if (sid > 0) artBmp = artBitmapFor(this, sid, queue.get(idx).optString("cover", ""));
-                  // Arte teñido para la tarjeta del sistema (2.10).
+                  // Arte teñido FUERTE para la tarjeta del sistema (2.12).
                   try { updateSessionArtwork(artBmp, sid + "|" + queue.get(idx).optString("cover", "")); } catch (Exception e) {}
                 } catch (Exception e) {}
               }
@@ -728,7 +737,7 @@ jobs:
               return PendingIntent.getService(this, action.hashCode(), i, flags);
             }
 
-            // Arte teñido para el reproductor DEL TELÉFONO (2.10): la tarjeta
+            // Arte teñido para el reproductor DEL TELÉFONO (2.12): la tarjeta
             // gris de arriba (notificaciones / pantalla de bloqueo) la dibuja
             // el sistema (Vivo/Android), no Nova, y saca su color del artwork
             // de la MediaSession. Como la portada sola es una imagen pequeña,
@@ -738,27 +747,33 @@ jobs:
             // para que al extraer el color el sistema vea sobre todo ese
             // color. Nunca lanza excepciones; si algo falla, devuelve la
             // portada original o null.
+            // Arte teñido FUERTE para el reproductor DEL TELÉFONO (2.12):
+            // la tarjeta de arriba (notificaciones / pantalla de bloqueo)
+            // la dibuja el sistema (Vivo/Android), no Nova, y saca su color
+            // del artwork de la MediaSession. En la 2.10 el artwork era un
+            // fondo de color con la portada al 70% y un fondo difuminado
+            // detrás; en el Vivo del usuario la tarjeta siguió gris. Aquí
+            // el artwork es un cuadrado 512x512 de color dominante SÓLIDO
+            // con la saturación subida (~1.4x), sin nada difuminado detrás,
+            // y la portada pequeña en el centro (32% del lado, esquinas
+            // redondeadas): ~90% de los píxeles son el color sólido, así
+            // que cualquier extracción de color del sistema ve casi solo
+            // ese color. Nunca lanza excepciones; si algo falla, devuelve
+            // la portada original o null.
             public static Bitmap tintedArtwork(Bitmap art, int colour) {
               try {
                 final int S = 512;
+                int strong = boostColor(colour | 0xFF000000);
                 Bitmap out = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(out);
                 Paint p = new Paint();
-                p.setColor(colour | 0xFF000000);
+                p.setColor(strong);
                 c.drawRect(0, 0, S, S, p);
                 if (art != null && !art.isRecycled()) {
-                  // Fondo: la misma portada estirada a todo el lienzo, tenue,
-                  // para que el color no sea un plano liso.
-                  Paint bg = new Paint();
-                  bg.setAlpha(70);
-                  c.drawBitmap(art, null, new RectF(0, 0, S, S), bg);
-                  Paint veil = new Paint();
-                  veil.setColor(colour | 0xFF000000);
-                  veil.setAlpha(80);
-                  c.drawRect(0, 0, S, S, veil);
-                  // Portada centrada, 70% del lado, con esquinas redondeadas.
-                  float m = S * 0.15f;
-                  float r = S * 0.06f;
+                  // Portada pequeña en el centro: 32% del lado -> ~10% de
+                  // los píxeles; el ~90% restante es el color sólido.
+                  float m = S * 0.34f;
+                  float r = S * 0.05f;
                   Path clip = new Path();
                   clip.addRoundRect(new RectF(m, m, S - m, S - m), r, r, Path.Direction.CW);
                   c.save();
@@ -770,15 +785,41 @@ jobs:
               } catch (Exception e) { return art; }
             }
 
+            // 2.12: sube la saturación de un color (~1.4x, con tope) para
+            // que el color sólido del artwork teñido sea lo más vivo
+            // posible. Si el color es grisáceo (saturación ~0), lo deja
+            // como está; el violeta Nova es el fallback cuando no hay foto.
+            public static int boostColor(int colour) {
+              try {
+                float[] hsv = new float[3];
+                Color.colorToHSV(colour, hsv);
+                hsv[1] = Math.min(1.0f, hsv[1] * 1.4f);
+                return Color.HSVToColor(0xFF, hsv);
+              } catch (Exception e) { return colour; }
+            }
+
             // Pone el artwork teñido en el MediaItem actual de la sesión, que
             // es lo que lee el reproductor del sistema para pintar su tarjeta.
             // Se hace una sola vez por canción (lastTintKey) y ANTES de
             // reemplazar, para que el evento que dispara el reemplazo no
             // vuelva a entrar en bucle. replaceMediaItem conserva la posición
             // de reproducción del ítem actual.
+            // Pone el artwork teñido FUERTE en el MediaItem actual de la
+            // sesión, que es lo que lee el reproductor del sistema para
+            // pintar su tarjeta. Se hace una sola vez por canción
+            // (lastTintKey), salvo la primera vez tras arrancar el servicio
+            // (tintForceRefresh), y se marca la clave ANTES de reemplazar,
+            // para que el evento que dispara el reemplazo no vuelva a
+            // entrar en bucle. replaceMediaItem conserva la posición de
+            // reproducción del ítem actual. Dos vías de artwork para que
+            // el sistema no tenga otra portada de donde sacar color: (1)
+            // setArtworkData con los bytes JPEG del artwork teñido, y (2)
+            // setArtworkUri apuntando al mismo JPEG guardado en el caché
+            // externo de la app.
             public static void updateSessionArtwork(Bitmap artBmp, String key) {
               try {
-                if (player == null || key == null || key.equals(lastTintKey)) return;
+                if (player == null || key == null) return;
+                if (!tintForceRefresh && key.equals(lastTintKey)) return;
                 int idx = player.getCurrentMediaItemIndex();
                 if (idx < 0) return;
                 MediaItem cur = player.getCurrentMediaItem();
@@ -786,14 +827,26 @@ jobs:
                 Bitmap tinted = tintedArtwork(artBmp, notificationColor(artBmp));
                 if (tinted == null || tinted.isRecycled()) return;
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                tinted.compress(Bitmap.CompressFormat.JPEG, 90, baos);
+                tinted.compress(Bitmap.CompressFormat.JPEG, 92, baos);
                 byte[] data = baos.toByteArray();
                 if (data == null || data.length == 0) return;
+                tintForceRefresh = false;
                 lastTintKey = key;
-                MediaMetadata mm = cur.mediaMetadata.buildUpon()
-                  .setArtworkData(data, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                  .build();
-                MediaItem ni = cur.buildUpon().setMediaMetadata(mm).build();
+                MediaMetadata.Builder mmb = cur.mediaMetadata.buildUpon()
+                  .setArtworkData(data, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+                // Vía 2: mismo JPEG en el caché externo, como artworkUri.
+                try {
+                  java.io.File dir = getExternalCacheDir();
+                  if (dir != null) {
+                    java.io.File f = new java.io.File(dir, "tinted_art.jpg");
+                    java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+                    fos.write(data);
+                    fos.flush();
+                    fos.close();
+                    mmb.setArtworkUri(Uri.fromFile(f));
+                  }
+                } catch (Exception ignored) {}
+                MediaItem ni = cur.buildUpon().setMediaMetadata(mmb.build()).build();
                 player.replaceMediaItem(idx, ni);
               } catch (Exception e) {}
             }
@@ -841,7 +894,7 @@ jobs:
             // tarjeta de música bajo "Notificaciones". La tarjeta de arriba
             // (la del teléfono) la dibuja el sistema desde la MediaSession
             // de Media3, que sigue activa con título, artista y el artwork
-            // teñido de la 2.10; sus controles de play/pausa/siguiente
+            // teñido de la 2.12; sus controles de play/pausa/siguiente
             // siguen funcionando y la música sigue sonando con la pantalla
             // apagada. Los parámetros se conservan para no tocar las
             // llamadas de onCreate/updateNotification, pero ya no se usan
