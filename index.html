@@ -615,7 +615,7 @@ if(!NAT)a.onended=()=>next(true);
 let rgbOn=true;
 try{rgbOn=localStorage.getItem('mi-musica-rgb')!=='off'}catch(e){}
 if(!rgbOn)document.body.classList.add('rgb-off');
-let targetLevel=0, level=0, rgbHue=0, lastLevelAt=0, hasReal=false, prevLevel=0, beatBoost=0;
+let targetLevel=0, level=0, rgbHue=0, lastLevelAt=0, hasReal=false, prevLevel=0, beatBoost=0, beatCount=0;
 let audioCtx=null, analyser=null, freqData=null;
 const RGB_BARS=32;
 const strip=$('#rgbStrip');
@@ -649,11 +649,14 @@ function rgbTick(t){
   if(!hasReal||Date.now()-lastLevelAt>2000){
     targetLevel=playing?0.35+0.3*Math.sin(t/700):0.15;
   }
+  if(!playing)targetLevel=0.12;
   const jump=targetLevel-prevLevel;prevLevel=targetLevel;
-  if(playing&&jump>0.12)beatBoost=Math.min(1,beatBoost+0.7);
-  if(playing&&bass>0.55&&bass>level)beatBoost=Math.min(1,beatBoost+0.4);
+  if(playing&&jump>0.07){beatBoost=1;beatCount++;rgbHue=(rgbHue+35)%360}
+  if(playing&&bass>0.55&&bass>level){beatBoost=1;beatCount++;rgbHue=(rgbHue+25)%360}
   beatBoost*=0.94;
-  level+=(targetLevel-level)*0.16;
+  /* Ataque rápido, caída lenta: la luz sube DE GOLPE con el ritmo y
+     baja suave. Antes el suavizado (0.16) se comía el golpe. */
+  if(targetLevel>level)level=targetLevel;else level+=(targetLevel-level)*0.12;
   if(!rgbOn)level=Math.min(level,0.12);
   if(playing&&rgbOn)rgbHue=(rgbHue+0.35+level*0.9+beatBoost*2.2)%360;
   else if(rgbOn)rgbHue=(rgbHue+0.05)%360;
@@ -668,7 +671,8 @@ function rgbTick(t){
         const idx=Math.floor(Math.pow(i/stripBars.length,1.4)*freqData.length*0.72);
         v=freqData[idx]/255;
       }else{
-        v=Math.max(0.06,level*(0.55+0.45*Math.sin(t/280+i*0.9))+beatBoost*0.35*Math.max(0,Math.sin(i*0.7+t/300)));
+        const rnd=Math.abs(Math.sin(i*12.9898+beatCount*78.233)*43758.5453)%1;
+        v=Math.max(0.06,level*(0.25+0.75*rnd)+beatBoost*0.3);
       }
       const bar=stripBars[i];
       bar.style.transform='scaleY('+(0.08+v*0.92).toFixed(3)+')';
