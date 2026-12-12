@@ -255,7 +255,7 @@ jobs:
           import androidx.media3.common.MediaMetadata;
           import androidx.media3.common.Player;
           import androidx.media3.common.C;
-          import androidx.media3.common.AudioFormat;
+          import androidx.media3.exoplayer.DefaultRenderersFactory;
           import androidx.media3.common.audio.AudioProcessor;
           import androidx.media3.exoplayer.ExoPlayer;
           import java.nio.ByteBuffer;
@@ -306,7 +306,7 @@ jobs:
             // La frecuencia de muestreo se lee de configure(), nunca se asume
             // 44100: con la velocidad de reproducción cambiada sigue valiendo.
             static class LevelAudioProcessor implements AudioProcessor {
-              private AudioFormat inputFormat = AudioFormat.NOT_SET;
+              private AudioProcessor.AudioFormat inputFormat = AudioProcessor.AudioFormat.NOT_SET;
               private ByteBuffer outputBuffer = AudioProcessor.EMPTY_BUFFER;
               private boolean inputEnded = false;
               private int channels = 2;
@@ -318,7 +318,7 @@ jobs:
               private long lastAnalyzeAt = 0;
 
               @Override
-              public AudioFormat configure(AudioFormat inputAudioFormat) throws AudioProcessor.UnhandledAudioFormatException {
+              public AudioProcessor.AudioFormat configure(AudioProcessor.AudioFormat inputAudioFormat) throws AudioProcessor.UnhandledAudioFormatException {
                 channels = Math.max(1, inputAudioFormat.channelCount);
                 prevMono = 0;
                 // Solo PCM 16-bit y PCM flotante; cualquier otro formato se
@@ -328,13 +328,13 @@ jobs:
                   inputFormat = inputAudioFormat;
                   return inputAudioFormat;
                 }
-                inputFormat = AudioFormat.NOT_SET;
-                return AudioFormat.NOT_SET;
+                inputFormat = AudioProcessor.AudioFormat.NOT_SET;
+                return AudioProcessor.AudioFormat.NOT_SET;
               }
 
               @Override
               public boolean isActive() {
-                return inputFormat != AudioFormat.NOT_SET;
+                return inputFormat != AudioProcessor.AudioFormat.NOT_SET;
               }
 
               @Override
@@ -425,7 +425,7 @@ jobs:
               @Override
               public void reset() {
                 flush();
-                inputFormat = AudioFormat.NOT_SET;
+                inputFormat = AudioProcessor.AudioFormat.NOT_SET;
               }
             }
 
@@ -456,7 +456,8 @@ jobs:
                 // un LevelAudioProcessor en el Builder, que lee el PCM real
                 // que se está reproduciendo y calcula nivel y bandas.
                 player = new ExoPlayer.Builder(this)
-                  .setAudioProcessors(new AudioProcessor[]{ new LevelAudioProcessor() })
+                  .setRenderersFactory(new DefaultRenderersFactory(this)
+                    .setAudioProcessors(new AudioProcessor[]{ new LevelAudioProcessor() }))
                   .build();
                 player.addListener(new Player.Listener() {
                   @Override public void onIsPlayingChanged(boolean p) { updateNotification(); pushState(); }
