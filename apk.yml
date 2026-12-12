@@ -255,7 +255,6 @@ jobs:
           import androidx.media3.common.MediaMetadata;
           import androidx.media3.common.Player;
           import androidx.media3.exoplayer.ExoPlayer;
-          import androidx.media3.common.AudioOffloadPreferences;
           import androidx.media3.session.MediaSession;
           import org.json.JSONArray;
           import org.json.JSONObject;
@@ -325,16 +324,11 @@ jobs:
             void initPlayer() {
               if (player != null) return;
               try {
-                // 2.16: audio offload DESACTIVADO. Con offload, el audio se
-                // decodifica en hardware y el Visualizer no ve nada (todo
-                // ceros) en muchos teléfonos (Vivo incluido). Sin offload
-                // la decodificación es por software y el Visualizer sí
-                // puede capturar la forma de onda y el FFT.
-                player = new ExoPlayer.Builder(this)
-                  .setAudioOffloadPreferences(new AudioOffloadPreferences.Builder()
-                    .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
-                    .build())
-                  .build();
+                // 2.16: la API para desactivar el offload no existe en
+                // media3 1.4.1 (AudioOffloadPreferences no compila aquí),
+                // así que el arreglo es recrear el Visualizer en cada play
+                // y cambio de canción (ver abajo) en vez de tocar offload.
+                player = new ExoPlayer.Builder(this).build();
                 player.addListener(new Player.Listener() {
                   // 2.16: al darle play, el Visualizer viejo se suelta y se
                   // crea uno nuevo con un pequeño retraso, para que la
