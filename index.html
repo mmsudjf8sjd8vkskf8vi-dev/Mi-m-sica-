@@ -502,7 +502,7 @@ function render(){
   }
   else if(view.t==='profile'){
     lib.innerHTML=`<h1>Perfil</h1>
-      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.22</span></div></div>
+      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.23</span></div></div>
       <h2>Tu música</h2>
       <div class="stats"><div class="stat"><b>${songs.length}</b><span>Canciones</span></div><div class="stat"><b>${data.fav.length}</b><span>Favoritas</span></div></div>
       <h2>Tema de color</h2>
@@ -707,7 +707,12 @@ $('#mCola').onclick=()=>{$('#menu').hidden=true;showPanel('q');};
 /* 2.14: visualizador AL RITMO. Web: AnalyserNode real del <audio>
    (frecuencias de verdad, graves = golpe). Teléfono: nivel nativo
    con ataque rápido / caída lenta + detección de golpe (beat). */
-let AC=null, analyser=null, freqBytes=null, vizFreq=new Array(48).fill(0), hasFft=false;
+let AC=null, analyser=null, freqBytes=null, timeBytes=null, vizFreq=new Array(48).fill(0), hasFft=false;
+/* 2.23: forma de onda REAL en el dominio del tiempo (la señal cruda
+   del PCM que manda el teléfono por dispatchAudioWave, 96 puntos
+   -1..1). Lark dibuja eso: una linecita fina y sutil, no un
+   espectro de frecuencias. */
+let vizWave=new Array(96).fill(0), hasWave=false;
 let beatAvg=0, beatPulse=0, beatPulseTarget=0, lastBeatAt=0, beatArmed=true;
 function ensureAnalyser(){
   if(NAT||AC)return;
@@ -719,6 +724,7 @@ function ensureAnalyser(){
     analyser.fftSize=256;analyser.smoothingTimeConstant=0.75;
     src.connect(analyser);analyser.connect(AC.destination);
     freqBytes=new Uint8Array(analyser.frequencyBinCount);
+    timeBytes=new Uint8Array(analyser.fftSize); /* 2.23: forma de onda real en web */
   }catch(e){AC=null;analyser=null}
 }
 if(!NAT){try{const el=$('#a');el.addEventListener('play',()=>{ensureAnalyser();if(AC&&AC.state==='suspended')AC.resume().catch(()=>{})})}catch(e){}}
@@ -727,11 +733,11 @@ let vizOn=true, vizStyle='armonia';
 try{vizOn=localStorage.getItem('mi-musica-viz')!=='0'}catch(e){}
 try{vizStyle=localStorage.getItem('mi-musica-viz-style')||'armonia'}catch(e){}
 /* 2.22: Armonia como en el video, una sola vez. Misma idea robusta
-   de la 2.21 (cada paso en su propio try, clave nueva 222), pero
-   ahora la onda suave del video es el estilo predeterminado; despues
+   de la 2.21 (cada paso en su propio try, clave nueva), pero ahora
+   la onda suave del video es el estilo predeterminado; despues
    manda lo que Alejandro elija. Se vuelve a asegurar al abrir la
    hoja de estilos. */
-function forceArmoniaOnce(){try{if(localStorage.getItem('mi-musica-viz-armonia-222')!=='1'){vizStyle='armonia';localStorage.setItem('mi-musica-viz-style','armonia');localStorage.setItem('mi-musica-viz-armonia-222','1');}}catch(e){}}
+function forceArmoniaOnce(){try{if(localStorage.getItem('mi-musica-viz-armonia-223')!=='1'){vizStyle='armonia';localStorage.setItem('mi-musica-viz-style','armonia');localStorage.setItem('mi-musica-viz-armonia-223','1');}}catch(e){}}
 forceArmoniaOnce();
 if(!VIZ_STYLES.includes(vizStyle))vizStyle='armonia';
 let speed=1;
@@ -773,57 +779,69 @@ setInterval(()=>{
     a.pause();toast('Temporizador: música en pausa');paint();
   }
 },5000);
-/* Visualizador: 4 estilos, todos con las frecuencias / el nivel real
-   de la música y el pulso del golpe (beatPulse). */
-/* 2.22: como en el video — onda suave rellena (Armonia, la del video)
-   y barritas finas (Rebote), en un solo color suave del tema, con
-   movimiento fluido que se desliza al ritmo de la música. */
-function accA(a){const h=(window.__acc||'#7C5CFF').replace('#','');const n=parseInt(h.length===3?h.split('').map(c=>c+c).join(''):h,16);return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+a+')';}
+/* Visualizador: 4 estilos, todos con el audio real de la música.
+   2.23: como Lark — Armonia es la FORMA DE ONDA real en el dominio
+   del tiempo (la señal cruda), una linecita fina y sutil en blanco
+   suave, baja y lenta, no un espectro alto y de color. Los demás
+   estilos también son sutiles y blancos, nunca brillantes. */
 function drawViz(){
   const cv=$('#viz');if(!cv)return;
   cv.style.display=vizOn?'block':'none';
   if(!vizOn)return;
   const ctx=cv.getContext('2d');if(!ctx)return;
-  const W=cv.width,H=cv.height,t=performance.now()/1000;
-  const lv=Math.min(1,level*(1+0.55*beatPulse));
+  const W=cv.width,H=cv.height;
   /* 2.21: sensibilidad x1.8 para que hasta una balada tranquila se
-     vea moverse; todo sigue saliendo del FFT real, nada inventado. */
+     vea moverse; todo sigue saliendo del audio real, nada inventado. */
   const bins=vizFreq.map(v=>Math.min(1,v*1.8));
-  const c1=window.__acc||'#7C5CFF';
   ctx.clearRect(0,0,W,H);
+  const WHITE='rgba(255,255,255,0.55)';
   function thinBar(x,y,w,h){if(h<1)h=1;if(ctx.roundRect){ctx.beginPath();ctx.roundRect(x,y,w,h,Math.min(3,w/2));ctx.fill()}else ctx.fillRect(x,y,w,h)}
+  /* Curva suave por los puntos (curvas cuadráticas por los puntos
+     medios), para que la onda se deslice sin esquinas. */
+  function smoothStroke(pts){ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length-1;i++){ctx.quadraticCurveTo(pts[i][0],pts[i][1],(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2);}ctx.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);ctx.stroke();}
   if(vizStyle==='armonia'){
-    /* 2.22: la onda del video — colina suave rellena, baja en los
-       bordes y alta en el centro, con curvas (no segmentos rectos),
-       relleno en degradado del acento y base delgada brillante. */
-    const N=96,pts=[];
+    /* 2.23: la onda de Lark — la señal de audio real (vizWave, 96
+       puntos -1..1), una sola línea fina blanca y sutil que oscila
+       arriba y abajo de la línea central, baja (máx ~35% de la tira)
+       y lenta. Sin relleno, sin color, sin degradado. Si aún no
+       llegó la onda del teléfono, se dibuja una onda suave con las
+       bandas FFT (nunca una seno con el tiempo). */
+    const N=96, cy=H/2, amp=H*0.35, pts=[];
+    for(let i=0;i<N;i++){
+      let v;
+      if(hasWave){v=vizWave[i]||0;}
+      else{const b=(bins[Math.min(47,Math.floor(i/2))]||0);v=Math.max(-1,Math.min(1,(b-0.25)*0.9));}
+      pts.push([i/(N-1)*W, cy-v*amp]);
+    }
+    ctx.strokeStyle=WHITE;ctx.lineWidth=2;ctx.lineCap='round';ctx.lineJoin='round';
+    smoothStroke(pts);
+  }else if(vizStyle==='rebote'){
+    /* 2.23: barritas finas en blanco suave, bajas (máx ~40% de la
+       tira), puntas redondeadas, con las 48 bandas FFT reales. */
+    const n=48,slot=W/n,bw=5;
+    ctx.fillStyle=WHITE;
+    for(let i=0;i<n;i++){const b=bins[i]||0;const env=0.85+0.15*Math.sin(Math.PI*i/(n-1));const h=Math.max(3,Math.min(H*0.40,env*b*H*0.40*(0.9+0.3*beatPulse)));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
+  }else if(vizStyle==='ascenso'){
+    const n=48,slot=W/n,bw=5;
+    ctx.fillStyle=WHITE;
+    for(let i=0;i<n;i++){const env=0.25+0.75*(i/n);const b=bins[i]||0;const h=Math.max(3,Math.min(H*0.40,env*b*H*0.40*(0.9+0.3*beatPulse)));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
+  }else{ /* flujo */
+    /* 2.23: colina suave y sutil en blanco: relleno tenue (0.25) y
+       una línea fina arriba, baja (máx ~40% de la tira), con las
+       bandas FFT reales. Sin senos con el tiempo. */
+    const N=96, base=H*0.62, pts=[];
     for(let i=0;i<N;i++){
       const f=i/(N-1)*47,i0=Math.floor(f),i1=Math.min(47,i0+1),fr=f-i0;
       const b=(bins[i0]||0)*(1-fr)+(bins[i1]||0)*fr;
       const env=0.35+0.65*Math.sin(Math.PI*i/(N-1));
-      const hgt=(0.08+0.85*b)*env*(0.85+0.35*beatPulse);
-      pts.push(H-Math.min(H,hgt*H));
+      pts.push([i/(N-1)*W, base-(0.10+0.30*b)*env*H]);
     }
-    const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,accA(.85));g.addColorStop(1,accA(0));
-    const xs=i=>i/(N-1)*W;
-    ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(0,pts[0]);
-    for(let i=1;i<N-1;i++){ctx.quadraticCurveTo(xs(i),pts[i],(xs(i)+xs(i+1))/2,(pts[i]+pts[i+1])/2);}
-    ctx.lineTo(W,pts[N-1]);ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle=g;ctx.fill();
-    ctx.fillStyle=accA(.9);ctx.fillRect(0,H-2,W,2);
-  }else if(vizStyle==='rebote'){
-    const n=48,slot=W/n,bw=5;
-    ctx.fillStyle=accA(.75);
-    for(let i=0;i<n;i++){const b=bins[i]||0;const env=0.85+0.15*Math.sin(Math.PI*i/(n-1));const h=Math.min(H,Math.max(6,env*(0.06+0.94*b)*(0.85+0.35*beatPulse)*H));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
-  }else if(vizStyle==='ascenso'){
-    const n=48,slot=W/n,bw=5;
-    ctx.fillStyle=accA(.75);
-    for(let i=0;i<n;i++){const env=0.25+0.75*(i/n);const b=bins[i]||0;const h=Math.min(H,Math.max(6,env*(0.25+0.75*b)*(0.85+0.35*beatPulse)*H));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
-  }else{ /* flujo */
-    const sp=2.6+4*lv;
-    ctx.lineWidth=2;ctx.lineCap='round';
-    function smoothLine(yf){const pts=[];for(let x=0;x<=W;x+=6){const bi=Math.min(47,Math.floor(x/W*48));pts.push([x,yf(bins[bi]||0,x)]);}ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length-1;i++){ctx.quadraticCurveTo(pts[i][0],pts[i][1],(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2);}ctx.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);ctx.stroke();}
-    ctx.strokeStyle=accA(.8);smoothLine((b,x)=>H*0.5+Math.sin(x*0.02+t*sp)*H*(0.08+0.24*b+0.12*lv));
-    ctx.strokeStyle=accA(.35);smoothLine((b,x)=>H*0.55+Math.sin(x*0.02+t*sp+1.4)*H*(0.06+0.18*b+0.10*lv));
+    ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(pts[0][0],pts[0][1]);
+    for(let i=1;i<pts.length-1;i++){ctx.quadraticCurveTo(pts[i][0],pts[i][1],(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2);}
+    ctx.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);ctx.lineTo(W,H);ctx.closePath();
+    ctx.fillStyle='rgba(255,255,255,0.25)';ctx.fill();
+    ctx.strokeStyle=WHITE;ctx.lineWidth=2;ctx.lineCap='round';ctx.lineJoin='round';
+    smoothStroke(pts);
   }
 }
 function syncVizSheet(){
@@ -1049,12 +1067,24 @@ window.dispatchAudioFFT=arr=>{try{
   for(let i=0;i<48;i++){
     const src=arr.length>=48?arr[i]:arr[Math.min(7,Math.floor(i/6))];
     const b=Math.max(0,Math.min(1,+src||0));
-    vizFreq[i]+=(b-vizFreq[i])*0.30; /* 2.22: lerp suave, el movimiento se desliza */
+    vizFreq[i]+=(b-vizFreq[i])*0.20; /* 2.23: lerp lento, como Lark: la onda se desliza */
   }
   let s=0,m=0;
   for(let k=0;k<arr.length;k++){const b=Math.max(0,Math.min(1,+arr[k]||0));s+=b;if(b>m)m=b;}
   targetLevel=Math.max(0,Math.min(1,Math.max(m*0.9,s/arr.length)));
   lastLevelAt=Date.now();hasReal=true;hasFft=true;
+}catch(e){}};
+/* 2.23: forma de onda REAL del teléfono (LevelAudioProcessor manda
+   los últimos 1024 PCM mono en 96 puntos -1..1). Lerp lento (0.20)
+   para que la onda se deslice como en Lark, sin saltos. */
+window.dispatchAudioWave=arr=>{try{
+  if(!arr||arr.length<2)return;
+  for(let i=0;i<96;i++){
+    const src=arr.length>=96?arr[i]:arr[Math.min(arr.length-1,Math.floor(i/96*arr.length))];
+    const v=Math.max(-1,Math.min(1,+src||0));
+    vizWave[i]+=(v-vizWave[i])*0.20;
+  }
+  lastLevelAt=Date.now();hasReal=true;hasWave=true;
 }catch(e){}};
 function rgbTick(t){
   const now=Date.now();
@@ -1064,21 +1094,23 @@ function rgbTick(t){
       analyser.getByteFrequencyData(freqBytes);
       let bass=0;for(let i=0;i<6;i++)bass+=freqBytes[i]/255;bass/=6;
       targetLevel=bass;hasReal=true;lastLevelAt=now;
-      for(let i=0;i<48;i++){const v=freqBytes[Math.floor(Math.pow(i/48,1.6)*freqBytes.length*0.75)]/255;vizFreq[i]+=(v-vizFreq[i])*0.30;}
+      for(let i=0;i<48;i++){const v=freqBytes[Math.floor(Math.pow(i/48,1.6)*freqBytes.length*0.75)]/255;vizFreq[i]+=(v-vizFreq[i])*0.20;}
+      /* 2.23: forma de onda real en web (dominio del tiempo), como Lark. */
+      if(timeBytes){try{analyser.getByteTimeDomainData(timeBytes);for(let i=0;i<96;i++){const v=(timeBytes[Math.floor(i/96*timeBytes.length)]-128)/128;vizWave[i]+=(v-vizWave[i])*0.20;}hasWave=true;}catch(e){}}
     }catch(e){}
   }else if(!NAT&&!a.paused&&!hasReal){
     /* Web sin analyser aún: respiración suave hasta que arranque. */
     targetLevel=0.35+0.3*Math.sin(t/700);
   }
   /* En pausa el visualizador se aplana (no sigue respirando). */
-  if(a.paused){targetLevel=0.02;for(let i=0;i<48;i++)vizFreq[i]*=0.9;}
+  if(a.paused){targetLevel=0.02;for(let i=0;i<48;i++)vizFreq[i]*=0.9;for(let i=0;i<96;i++)vizWave[i]*=0.9;}
   /* Ataque inmediato (el golpe sube al instante), caída lenta. */
   level+=(targetLevel-level)*(targetLevel>level?1.0:0.06);
   if(level<0.02&&a.paused)level=0.02;
   /* Teléfono: sin FFT todavía, las barras siguen el nivel crudo (planas,
      pero pulsando con la música). Nunca una onda seno con el tiempo. */
   if(NAT&&!a.paused&&!hasFft){
-    for(let i=0;i<48;i++){vizFreq[i]+=(level-vizFreq[i])*0.30;}
+    for(let i=0;i<48;i++){vizFreq[i]+=(level-vizFreq[i])*0.20;}
   }
   /* Detección de golpe: el nivel salta por encima de su promedio.
      Solo se dispara al cruzar el umbral (beatArmed), no mientras el

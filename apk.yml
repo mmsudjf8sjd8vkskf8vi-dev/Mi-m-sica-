@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 33
-              versionName '2.22'
+              versionCode 34
+              versionName '2.23'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -338,6 +338,14 @@ jobs:
               private double smoothLevel = 0;
               private double[] smoothBands = new double[48];
               private long lastAnalyzeAt = 0;
+              // 2.23: búfer circular con los últimos 1024 PCM mono
+              // (-1..1) para la forma de onda real (Armonia de Lark).
+              // lastWave se actualiza en analyze() con 96 picos, uno
+              // por tramo, en orden cronológico (lo más viejo primero).
+              private static final int WAVE_N = 1024;
+              private double[] waveBuf = new double[WAVE_N];
+              private int wavePos = 0;
+              public static float[] lastWave = new float[96];
               // Ventana FFT de 512 muestras mono (con ventana de Hann).
               private static final int FFT_N = 2048;
               private double[] fftRe = new double[FFT_N];
@@ -354,6 +362,7 @@ jobs:
                 channels = Math.max(1, inputAudioFormat.channelCount);
                 sampleRate = inputAudioFormat.sampleRate > 0 ? inputAudioFormat.sampleRate : 44100;
                 fftPos = 0;
+                wavePos = 0;
                 smoothBands = new double[48];
                 // Solo PCM 16-bit y PCM flotante; cualquier otro formato se
                 // deja pasar sin analizar (procesador inactivo).
@@ -400,6 +409,10 @@ jobs:
                   }
                   mono /= channels;
                   sumSq += mono * mono;
+                  // 2.23: la muestra mono también va al búfer circular
+                  // de la forma de onda (lo más reciente al final).
+                  waveBuf[wavePos] = mono;
+                  wavePos = (wavePos + 1) % WAVE_N;
                   // Ventana de Hann sobre la muestra mono.
                   double w = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * fftPos / (FFT_N - 1)));
                   fftRe[fftPos] = mono * w;
@@ -407,6 +420,26 @@ jobs:
                   fftPos++;
                   if (fftPos >= FFT_N) { runFftBands(); fftPos = 0; }
                 }
+                // 2.23: 96 puntos de la forma de onda real: pico por
+                // tramo del búfer circular, en orden cronológico.
+                try {
+                  float[] wave = new float[96];
+                  for (int i = 0; i < 96; i++) {
+                    // La muestra más fuerte del tramo, CON SU SIGNO:
+                    // la onda real oscila arriba y abajo de la línea
+                    // central; con valor absoluto solo subiría.
+                    double best = 0;
+                    int start = (wavePos + (i * WAVE_N) / 96) % WAVE_N;
+                    int end = (wavePos + ((i + 1) * WAVE_N) / 96) % WAVE_N;
+                    int idx = start;
+                    while (idx != end) {
+                      if (Math.abs(waveBuf[idx]) > Math.abs(best)) best = waveBuf[idx];
+                      idx = (idx + 1) % WAVE_N;
+                    }
+                    wave[i] = (float) Math.min(1.0, Math.max(-1.0, best));
+                  }
+                  lastWave = wave;
+                } catch (Exception e) {}
                 double rms = Math.sqrt(sumSq / frames);
                 double instLevel = Math.min(1.0, rms * 2.2);
                 // Ataque instantáneo, caída rápida (vida media ~40 ms): el
@@ -506,9 +539,11 @@ jobs:
                 outputBuffer = AudioProcessor.EMPTY_BUFFER;
                 inputEnded = false;
                 fftPos = 0;
+                wavePos = 0;
                 smoothLevel = 0; smoothBands = new double[48];
                 lastLevel = 0f;
                 lastFft = new float[48];
+                lastWave = new float[96];
               }
 
               @Override
@@ -680,7 +715,7 @@ jobs:
             }
 
             public static void pushLevel() {
-              if (activity != null) { activity.pushLevelToWeb(lastLevel); activity.pushFftToWeb(lastFft); }
+              if (activity != null) { activity.pushLevelToWeb(lastLevel); activity.pushFftToWeb(lastFft); activity.pushWaveToWeb(LevelAudioProcessor.lastWave); }
             }
 
             // 2.17: el Visualizer de Android ya no se usa (devolvía todo ceros
@@ -1426,6 +1461,21 @@ jobs:
               for (int i = 0; i < bands.length; i++) {
                 if (i > 0) sb.append(',');
                 sb.append(String.format(java.util.Locale.US, "%.3f", Math.max(0f, Math.min(1f, bands[i]))));
+              }
+              sb.append("])");
+              final String js = sb.toString();
+              runOnUiThread(new Runnable() { @Override public void run() { try { web.evaluateJavascript(js, null); } catch (Exception e) {} } });
+            }
+
+            // 2.23: manda la forma de onda real (96 puntos -1..1) a la
+            // página para el visualizador Armonia de Lark
+            // (window.dispatchAudioWave([...96 valores...])).
+            public void pushWaveToWeb(final float[] wave) {
+              if (web == null || wave == null) return;
+              StringBuilder sb = new StringBuilder("window.dispatchAudioWave&&window.dispatchAudioWave([");
+              for (int i = 0; i < wave.length; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(String.format(java.util.Locale.US, "%.3f", Math.max(-1f, Math.min(1f, wave[i]))));
               }
               sb.append("])");
               final String js = sb.toString();
