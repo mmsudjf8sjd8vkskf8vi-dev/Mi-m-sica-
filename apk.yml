@@ -255,10 +255,9 @@ jobs:
           import androidx.media3.common.MediaMetadata;
           import androidx.media3.common.Player;
           import androidx.media3.common.C;
-          import androidx.media3.common.audio.AudioFormat;
+          import androidx.media3.common.AudioFormat;
           import androidx.media3.common.audio.AudioProcessor;
           import androidx.media3.exoplayer.ExoPlayer;
-          import androidx.media3.exoplayer.audio.DefaultAudioSink;
           import java.nio.ByteBuffer;
           import java.nio.ByteOrder;
           import androidx.media3.session.MediaSession;
@@ -454,12 +453,10 @@ jobs:
                 // 2.17: el Visualizer de Android devuelve todo ceros en el
                 // Vivo (diagnóstico 2.16: "Nivel 0.00 · FFT sí · datos hace
                 // 5 ms"), así que ya no se usa. En su lugar ExoPlayer lleva
-                // un AudioSink con LevelAudioProcessor, que lee el PCM real
+                // un LevelAudioProcessor en el Builder, que lee el PCM real
                 // que se está reproduciendo y calcula nivel y bandas.
                 player = new ExoPlayer.Builder(this)
-                  .setAudioSink(new DefaultAudioSink.Builder(this)
-                    .setAudioProcessors(new AudioProcessor[]{ new LevelAudioProcessor() })
-                    .build())
+                  .setAudioProcessors(new AudioProcessor[]{ new LevelAudioProcessor() })
                   .build();
                 player.addListener(new Player.Listener() {
                   @Override public void onIsPlayingChanged(boolean p) { updateNotification(); pushState(); }
