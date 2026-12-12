@@ -73,8 +73,8 @@ jobs:
               applicationId 'com.mimusica.app'
               minSdk 24
               targetSdk 34
-              versionCode 27
-              versionName '2.16'
+              versionCode 28
+              versionName '2.17'
             }
             buildTypes { release { minifyEnabled false } }
             compileOptions {
@@ -254,7 +254,13 @@ jobs:
           import androidx.media3.common.MediaItem;
           import androidx.media3.common.MediaMetadata;
           import androidx.media3.common.Player;
+          import androidx.media3.common.C;
+          import androidx.media3.common.audio.AudioFormat;
+          import androidx.media3.common.audio.AudioProcessor;
           import androidx.media3.exoplayer.ExoPlayer;
+          import androidx.media3.exoplayer.audio.DefaultAudioSink;
+          import java.nio.ByteBuffer;
+          import java.nio.ByteOrder;
           import androidx.media3.session.MediaSession;
           import org.json.JSONArray;
           import org.json.JSONObject;
@@ -279,30 +285,151 @@ jobs:
             public static Runnable pushTick;
             // Brillo RGB: nivel real de la música para la página.
             public static Runnable levelTick;
-            public static android.media.audiofx.Visualizer visualizer;
+            // Nivel real de la música para la página (brillo + visualizador).
             public static float lastLevel = 0f;
-            // 2.15: bandas FFT reales (8) para el visualizador de la página.
+            // 2.17: 8 bandas de frecuencia para el visualizador de la página.
+            // Ya NO vienen del Visualizer de Android: en el Vivo de Alejandro
+            // el Visualizer devuelve todo ceros aunque el puente funcione
+            // (diagnóstico 2.16: "Nivel 0.00 · FFT sí · datos hace 5 ms").
+            // Ahora las calcula LevelAudioProcessor, que lee el PCM real que
+            // ExoPlayer está reproduciendo. Si se escucha la música, el
+            // visualizador TIENE que verla.
             public static float[] lastFft = new float[8];
-            // 2.16: diagnóstico del Visualizer — última vez (reloj
-            // monótono) que llegó audio real (nivel o FFT > 0.01), y
-            // última vez que se intentó recrearlo, para no recrearlo
-            // en bucle cada medio segundo.
-            public static long lastVizDataAt = 0;
-            public static long lastVizRecreateAt = 0;
             public static float maxFft() { float m = 0; for (float b : lastFft) if (b > m) m = b; return m; }
-            public static void releaseVisualizer() { try { if (visualizer != null) { visualizer.setEnabled(false); visualizer.release(); visualizer = null; } } catch (Exception e) { visualizer = null; } }
-            public static void recreateVisualizer() {
-              // No recrear más de una vez cada 3 s (el perro guardián y
-              // los cambios de pista pueden pedirlo a la vez).
-              long now = android.os.SystemClock.elapsedRealtime();
-              if (now - lastVizRecreateAt < 3000) return;
-              lastVizRecreateAt = now;
-              releaseVisualizer();
-              // Esperar ~250 ms: la sesión de audio del reproductor
-              // debe estar válida antes de enganchar el Visualizer,
-              // si no da todo ceros.
-              mainHandler.postDelayed(new Runnable() { @Override public void run() { ensureVisualizer(); } }, 250);
+
+            // 2.17: AudioProcessor que lee el PCM que ExoPlayer reproduce y
+            // calcula el nivel y 3 energías (graves / medios / agudos). El
+            // audio pasa intacto a la salida: el sonido no cambia.
+            // - Graves: RMS de la media móvil (pasa-bajos) — el golpe del bombo.
+            // - Medios: RMS general de la señal.
+            // - Agudos: RMS de la primera diferencia (pasa-altos).
+            // Las 3 se expanden a 8 bandas (0-2 graves, 3-5 medios, 6-7 agudos).
+            // La frecuencia de muestreo se lee de configure(), nunca se asume
+            // 44100: con la velocidad de reproducción cambiada sigue valiendo.
+            static class LevelAudioProcessor implements AudioProcessor {
+              private AudioFormat inputFormat = AudioFormat.NOT_SET;
+              private ByteBuffer outputBuffer = AudioProcessor.EMPTY_BUFFER;
+              private boolean inputEnded = false;
+              private int channels = 2;
+              private double prevMono = 0;
+              private double smoothLevel = 0;
+              private double smoothBass = 0;
+              private double smoothMid = 0;
+              private double smoothTreble = 0;
+              private long lastAnalyzeAt = 0;
+
+              @Override
+              public AudioFormat configure(AudioFormat inputAudioFormat) throws AudioProcessor.UnhandledAudioFormatException {
+                channels = Math.max(1, inputAudioFormat.channelCount);
+                prevMono = 0;
+                // Solo PCM 16-bit y PCM flotante; cualquier otro formato se
+                // deja pasar sin analizar (procesador inactivo).
+                if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT
+                    || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+                  inputFormat = inputAudioFormat;
+                  return inputAudioFormat;
+                }
+                inputFormat = AudioFormat.NOT_SET;
+                return AudioFormat.NOT_SET;
+              }
+
+              @Override
+              public boolean isActive() {
+                return inputFormat != AudioFormat.NOT_SET;
+              }
+
+              @Override
+              public void queueInput(ByteBuffer inputBuffer) {
+                if (!isActive() || !inputBuffer.hasRemaining()) return;
+                int bytes = inputBuffer.remaining();
+                // Copia para la salida: el audio pasa intacto.
+                ByteBuffer out = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
+                out.put(inputBuffer);
+                out.flip();
+                outputBuffer = out;
+                try { analyze(out.duplicate()); } catch (Exception e) {}
+              }
+
+              private void analyze(ByteBuffer src) {
+                boolean isFloat = (inputFormat.encoding == C.ENCODING_PCM_FLOAT);
+                int bytesPerSample = isFloat ? 4 : 2;
+                int frameBytes = bytesPerSample * channels;
+                if (frameBytes <= 0) return;
+                int frames = src.remaining() / frameBytes;
+                if (frames == 0) return;
+                src.order(ByteOrder.LITTLE_ENDIAN);
+                double sumSq = 0, bassSq = 0, trebleSq = 0;
+                for (int f = 0; f < frames; f++) {
+                  double mono = 0;
+                  for (int c = 0; c < channels; c++) {
+                    double v = isFloat ? src.getFloat() : src.getShort() / 32768.0;
+                    mono += v;
+                  }
+                  mono /= channels;
+                  double avg = 0.5 * (mono + prevMono);
+                  double diff = mono - prevMono;
+                  prevMono = mono;
+                  sumSq += mono * mono;
+                  bassSq += avg * avg;
+                  trebleSq += diff * diff;
+                }
+                double rms = Math.sqrt(sumSq / frames);
+                double bass = Math.sqrt(bassSq / frames);
+                double treble = Math.sqrt(trebleSq / frames) * 0.5;
+                double instLevel = Math.min(1.0, rms * 2.2);
+                double instBass = Math.min(1.0, bass * 2.2);
+                double instTreble = Math.min(1.0, treble * 2.2);
+                // Ataque instantáneo, caída lenta (vida media ~120 ms).
+                long now = android.os.SystemClock.elapsedRealtime();
+                double decay = (lastAnalyzeAt == 0) ? 0 : Math.pow(0.5, (now - lastAnalyzeAt) / 120.0);
+                lastAnalyzeAt = now;
+                smoothLevel = Math.max(instLevel, smoothLevel * decay);
+                smoothBass = Math.max(instBass, smoothBass * decay);
+                smoothMid = Math.max(instLevel, smoothMid * decay);
+                smoothTreble = Math.max(instTreble, smoothTreble * decay);
+                lastLevel = (float) smoothLevel;
+                float[] bands = new float[8];
+                bands[0] = (float) Math.min(1.0, smoothBass * 1.2);
+                bands[1] = (float) (smoothBass * 0.95);
+                bands[2] = (float) (smoothBass * 0.75);
+                bands[3] = (float) (smoothMid * 0.9);
+                bands[4] = (float) (smoothMid * 0.8);
+                bands[5] = (float) (smoothMid * 0.7);
+                bands[6] = (float) (smoothTreble * 0.85);
+                bands[7] = (float) (smoothTreble * 0.65);
+                lastFft = bands;
+              }
+
+              @Override
+              public void queueEndOfStream() { inputEnded = true; }
+
+              @Override
+              public ByteBuffer getOutput() {
+                ByteBuffer out = outputBuffer;
+                outputBuffer = AudioProcessor.EMPTY_BUFFER;
+                return out;
+              }
+
+              @Override
+              public boolean isEnded() { return inputEnded && !outputBuffer.hasRemaining(); }
+
+              @Override
+              public void flush() {
+                outputBuffer = AudioProcessor.EMPTY_BUFFER;
+                inputEnded = false;
+                prevMono = 0;
+                smoothLevel = 0; smoothBass = 0; smoothMid = 0; smoothTreble = 0;
+                lastLevel = 0f;
+                lastFft = new float[8];
+              }
+
+              @Override
+              public void reset() {
+                flush();
+                inputFormat = AudioFormat.NOT_SET;
+              }
             }
+
             public static MainActivity activity;
             public static MusicService instance = null;
             // Foto en la notificación: caché de la portada de la canción actual.
@@ -324,22 +451,20 @@ jobs:
             void initPlayer() {
               if (player != null) return;
               try {
-                // 2.16: la API para desactivar el offload no existe en
-                // media3 1.4.1 (AudioOffloadPreferences no compila aquí),
-                // así que el arreglo es recrear el Visualizer en cada play
-                // y cambio de canción (ver abajo) en vez de tocar offload.
-                player = new ExoPlayer.Builder(this).build();
+                // 2.17: el Visualizer de Android devuelve todo ceros en el
+                // Vivo (diagnóstico 2.16: "Nivel 0.00 · FFT sí · datos hace
+                // 5 ms"), así que ya no se usa. En su lugar ExoPlayer lleva
+                // un AudioSink con LevelAudioProcessor, que lee el PCM real
+                // que se está reproduciendo y calcula nivel y bandas.
+                player = new ExoPlayer.Builder(this)
+                  .setAudioSink(new DefaultAudioSink.Builder(this)
+                    .setAudioProcessors(new AudioProcessor[]{ new LevelAudioProcessor() })
+                    .build())
+                  .build();
                 player.addListener(new Player.Listener() {
-                  // 2.16: al darle play, el Visualizer viejo se suelta y se
-                  // crea uno nuevo con un pequeño retraso, para que la
-                  // sesión de audio ya sea válida. Crear el Visualizer
-                  // antes de que suene de verdad da todo ceros.
-                  @Override public void onIsPlayingChanged(boolean p) { if (p) recreateVisualizer(); updateNotification(); pushState(); }
+                  @Override public void onIsPlayingChanged(boolean p) { updateNotification(); pushState(); }
                   @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
                     if (player != null) currentIndex = player.getCurrentMediaItemIndex();
-                    // 2.16: entre canciones la sesión de audio puede
-                    // cambiar; recrear el Visualizer para la nueva pista.
-                    recreateVisualizer();
                     updateNotification(); pushState();
                   }
                   @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos, Player.PositionInfo newPos, int reason) { pushState(); }
@@ -366,23 +491,14 @@ jobs:
                 tintForceRefresh = true;
                 // Mandar la posición a la página cada medio segundo para que la
                 // barrita avance, aunque el temporizador de la página no dispare.
-                // 2.16: perro guardián del Visualizer. Si suena música pero
-                // llevan más de 2 s sin llegar datos de audio (todo ceros),
-                // el Visualizer está muerto: se suelta y se recrea. Sin
-                // esto, un Visualizer creado con sesión inválida se queda
-                // muerto para siempre y el visualizador se ve plano.
                 pushTick = new Runnable() { @Override public void run() {
-                  if (player != null && player.isPlaying()) {
-                    if (visualizer == null) ensureVisualizer();
-                    else if (lastVizDataAt > 0 && android.os.SystemClock.elapsedRealtime() - lastVizDataAt > 2000 && lastLevel <= 0.01f && maxFft() <= 0.01f) recreateVisualizer();
-                  }
                   pushState(); fadeTick(); mainHandler.postDelayed(pushTick, 500); } };
                 mainHandler.postDelayed(pushTick, 500);
                 // Nivel de audio para el brillo RGB y el visualizador:
-                // manda el volumen real de la música a la página cada
-                // 80 ms (2.14: antes 150 ms, para que el visualizador
-                // vaya al ritmo). Si el Visualizer no se puede crear en
-                // este teléfono, la página usa un pulso suave.
+                // manda el nivel y las bandas que calcula LevelAudioProcessor
+                // a la página cada 80 ms para que el visualizador vaya al
+                // ritmo (2.17: antes venían del Visualizer, que en este
+                // teléfono devolvía todo ceros).
                 levelTick = new Runnable() { @Override public void run() { pushLevel(); mainHandler.postDelayed(levelTick, 80); } };
                 mainHandler.postDelayed(levelTick, 80);
               } catch (Throwable t) {
@@ -471,7 +587,6 @@ jobs:
             @Override public void onDestroy() {
               if (pushTick != null) { mainHandler.removeCallbacks(pushTick); pushTick = null; }
               if (levelTick != null) { mainHandler.removeCallbacks(levelTick); levelTick = null; }
-              try { if (visualizer != null) { visualizer.setEnabled(false); visualizer.release(); visualizer = null; } } catch (Exception e) {}
               if (session != null) { session.release(); session = null; }
               if (player != null) { player.release(); player = null; }
               if (instance == this) instance = null;
@@ -482,64 +597,9 @@ jobs:
               if (activity != null) { activity.pushLevelToWeb(lastLevel); activity.pushFftToWeb(lastFft); }
             }
 
-            // Visualizer sobre la sesión de audio del propio reproductor (no
-            // necesita permiso de micrófono: solo lee la salida de esta app).
-            // Da la forma de onda real; el RMS es el nivel que mueve el
-            // brillo RGB. Si algo falla, simplemente no hay nivel y la
-            // página respira suave sola.
-            public static void ensureVisualizer() {
-              try {
-                if (visualizer != null || player == null) return;
-                int sid = player.getAudioSessionId();
-                if (sid == 0) return;
-                android.media.audiofx.Visualizer v = new android.media.audiofx.Visualizer(sid);
-                v.setCaptureSize(android.media.audiofx.Visualizer.getCaptureSizeRange()[1]);
-                v.setDataCaptureListener(new android.media.audiofx.Visualizer.OnDataCaptureListener() {
-                  @Override public void onWaveFormDataCapture(android.media.audiofx.Visualizer vis, byte[] wf, int rate) {
-                    try {
-                      long sum = 0;
-                      for (byte b : wf) { int x = (b & 0xFF) - 128; sum += x * x; }
-                      float rms = (float) Math.sqrt(sum / (double) wf.length) / 128f;
-                      lastLevel = Math.min(1f, rms * 2.2f);
-                      // 2.16: marcar que llegó audio real (para el perro guardián).
-                      if (lastLevel > 0.01f) lastVizDataAt = android.os.SystemClock.elapsedRealtime();
-                    } catch (Exception e) {}
-                  }
-                  // 2.15: FFT real — 8 bandas de frecuencia (graves a agudos)
-                  // para el visualizador. Los bytes FFT vienen en pares
-                  // (real, imaginario) por bin; la magnitud es la raíz de
-                  // la suma de cuadrados. Las bandas agrupan los bins en
-                  // proporción logarítmica (pocos bins en graves, más en
-                  // agudos) y se normalizan a 0..1 con compresión sqrt.
-                  @Override public void onFftDataCapture(android.media.audiofx.Visualizer vis, byte[] fft, int rate) {
-                    try {
-                      if (fft == null || fft.length < 4) return;
-                      int bins = fft.length / 2;
-                      float[] edges = {0f, 0.02f, 0.05f, 0.10f, 0.18f, 0.30f, 0.50f, 0.75f, 1.0f};
-                      float[] out = new float[8];
-                      for (int b = 0; b < 8; b++) {
-                        int s = Math.max(0, (int) (edges[b] * bins));
-                        int e = Math.min(bins, Math.max(s + 1, (int) (edges[b + 1] * bins)));
-                        double sum = 0; int n = 0;
-                        for (int i = s; i < e; i++) {
-                          int re = fft[2 * i];
-                          int im = fft[2 * i + 1];
-                          sum += Math.sqrt((double) re * re + (double) im * im);
-                          n++;
-                        }
-                        float m = n > 0 ? (float) (sum / n) / 128f : 0f;
-                        out[b] = Math.max(0f, Math.min(1f, (float) Math.sqrt(Math.max(0f, m))));
-                      }
-                      lastFft = out;
-                      // 2.16: marcar que llegó audio real (para el perro guardián).
-                      if (maxFft() > 0.01f) lastVizDataAt = android.os.SystemClock.elapsedRealtime();
-                    } catch (Exception e) {}
-                  }
-                }, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, true, true);
-                v.setEnabled(true);
-                visualizer = v;
-              } catch (Exception e) { visualizer = null; }
-            }
+            // 2.17: el Visualizer de Android ya no se usa (devolvía todo ceros
+            // en este teléfono). El nivel y las bandas los calcula ahora
+            // LevelAudioProcessor dentro del AudioSink de ExoPlayer.
 
             public static void pushState() {
               if (activity != null) activity.pushStateToWeb();
