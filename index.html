@@ -198,7 +198,7 @@ body.glass .phead button{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdr
 /* ---------- 2.13: visualizador, menú ampliado, hojas ---------- */
 /* 2.19: como en el video — tira delgada de muchas barritas finas. */
 #viz{width:100%;height:48px;margin:10px 0 0;display:block}
-#vizDiag{font-size:11px;color:rgba(255,255,255,.45);text-align:center;margin-top:2px;min-height:14px}
+#vizDiag{display:none;font-size:11px;color:rgba(255,255,255,.45);text-align:center;margin-top:2px;min-height:14px}
 #menu{max-height:72vh;overflow-y:auto}
 #menu .sub{display:none;flex-wrap:wrap;gap:6px;padding:2px 10px 10px}
 #menu .sub.open{display:flex}
@@ -502,7 +502,7 @@ function render(){
   }
   else if(view.t==='profile'){
     lib.innerHTML=`<h1>Perfil</h1>
-      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.19</span></div></div>
+      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.20</span></div></div>
       <h2>Tu música</h2>
       <div class="stats"><div class="stat"><b>${songs.length}</b><span>Canciones</span></div><div class="stat"><b>${data.fav.length}</b><span>Favoritas</span></div></div>
       <h2>Tema de color</h2>
@@ -707,7 +707,7 @@ $('#mCola').onclick=()=>{$('#menu').hidden=true;showPanel('q');};
 /* 2.14: visualizador AL RITMO. Web: AnalyserNode real del <audio>
    (frecuencias de verdad, graves = golpe). Teléfono: nivel nativo
    con ataque rápido / caída lenta + detección de golpe (beat). */
-let AC=null, analyser=null, freqBytes=null, vizFreq=new Array(32).fill(0), hasFft=false;
+let AC=null, analyser=null, freqBytes=null, vizFreq=new Array(48).fill(0), hasFft=false;
 let beatAvg=0, beatPulse=0, lastBeatAt=0, beatArmed=true;
 function ensureAnalyser(){
   if(NAT||AC)return;
@@ -724,7 +724,10 @@ function ensureAnalyser(){
 if(!NAT){try{const el=$('#a');el.addEventListener('play',()=>{ensureAnalyser();if(AC&&AC.state==='suspended')AC.resume().catch(()=>{})})}catch(e){}}
 const VIZ_STYLES=['armonia','rebote','ascenso','flujo'];
 let vizOn=true, vizStyle='rebote';
-try{vizOn=localStorage.getItem('mi-musica-viz')!=='0';vizStyle=localStorage.getItem('mi-musica-viz-style')||'rebote'}catch(e){}
+try{vizOn=localStorage.getItem('mi-musica-viz')!=='0';vizStyle=localStorage.getItem('mi-musica-viz-style')||'rebote';
+/* 2.20: una sola vez, Rebote como en el video aunque un estilo viejo
+   haya quedado guardado; despues manda lo que Alejandro elija. */
+if(localStorage.getItem('mi-musica-viz-rebote-220')!=='1'){vizStyle='rebote';localStorage.setItem('mi-musica-viz-style','rebote');localStorage.setItem('mi-musica-viz-rebote-220','1')}}catch(e){}
 if(!VIZ_STYLES.includes(vizStyle))vizStyle='rebote';
 let speed=1;
 try{speed=+localStorage.getItem('mi-musica-speed')||1}catch(e){}
@@ -785,24 +788,24 @@ function drawViz(){
   if(vizStyle==='armonia'){
     const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,accA(.85));g.addColorStop(1,accA(0));
     ctx.beginPath();ctx.moveTo(0,H);
-    for(let x=0;x<=W;x+=6){const bi=Math.min(31,Math.floor(x/W*32));const b=bins[bi]||0;const y=H*0.66-Math.sin(x*0.018+t*(2+3*lv))*H*(0.08+0.22*b+0.15*lv)-Math.sin(x*0.045-t*3.4)*H*0.06*(b+0.3*lv);ctx.lineTo(x,y)}
+    for(let x=0;x<=W;x+=6){const bi=Math.min(47,Math.floor(x/W*48));const b=bins[bi]||0;const y=H*0.66-Math.sin(x*0.018+t*(2+3*lv))*H*(0.08+0.22*b+0.15*lv)-Math.sin(x*0.045-t*3.4)*H*0.06*(b+0.3*lv);ctx.lineTo(x,y)}
     ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle=g;ctx.fill();
   }else if(vizStyle==='rebote'){
     const n=48,slot=W/n,bw=5;
     ctx.fillStyle=accA(.75);
-    for(let i=0;i<n;i++){const b=bins[Math.min(31,Math.floor(i/n*32))]||0;const env=0.55+0.45*Math.sin(Math.PI*i/(n-1));const h=Math.max(3,env*(0.08+0.92*b)*(0.9+0.9*beatPulse)*H);thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
+    for(let i=0;i<n;i++){const b=bins[i]||0;const env=0.85+0.15*Math.sin(Math.PI*i/(n-1));const h=Math.min(H,Math.max(3,env*(0.06+0.94*b)*(0.85+0.35*beatPulse)*H));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
   }else if(vizStyle==='ascenso'){
     const n=48,slot=W/n,bw=5;
     ctx.fillStyle=accA(.75);
-    for(let i=0;i<n;i++){const env=0.25+0.75*(i/n);const b=bins[Math.min(31,Math.floor(i/n*32))]||0;const h=Math.max(3,env*(0.25+0.75*b)*(0.85+0.9*beatPulse)*H);thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
+    for(let i=0;i<n;i++){const env=0.25+0.75*(i/n);const b=bins[i]||0;const h=Math.min(H,Math.max(3,env*(0.25+0.75*b)*(0.85+0.35*beatPulse)*H));thinBar(i*slot+(slot-bw)/2,H-h,bw,h)}
   }else{ /* flujo */
     const sp=2.6+4*lv;
     ctx.lineWidth=2;ctx.lineCap='round';
     ctx.strokeStyle=accA(.8);ctx.beginPath();
-    for(let x=0;x<=W;x+=6){const bi=Math.min(31,Math.floor(x/W*32));const b=bins[bi]||0;const y=H*0.5+Math.sin(x*0.02+t*sp)*H*(0.08+0.24*b+0.12*lv);if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}
+    for(let x=0;x<=W;x+=6){const bi=Math.min(47,Math.floor(x/W*48));const b=bins[bi]||0;const y=H*0.5+Math.sin(x*0.02+t*sp)*H*(0.08+0.24*b+0.12*lv);if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}
     ctx.stroke();
     ctx.strokeStyle=accA(.35);ctx.beginPath();
-    for(let x=0;x<=W;x+=6){const bi=Math.min(31,Math.floor(x/W*32));const b=bins[bi]||0;const y=H*0.55+Math.sin(x*0.02+t*sp+1.4)*H*(0.06+0.18*b+0.10*lv);if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}
+    for(let x=0;x<=W;x+=6){const bi=Math.min(47,Math.floor(x/W*48));const b=bins[bi]||0;const y=H*0.55+Math.sin(x*0.02+t*sp+1.4)*H*(0.06+0.18*b+0.10*lv);if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}
     ctx.stroke();
   }
 }
@@ -1023,10 +1026,12 @@ window.dispatchAudioLevel=v=>{targetLevel=Math.max(0,Math.min(1,+v||0));lastLeve
    bin (no depende del tiempo: el movimiento viene solo de la música). */
 window.dispatchAudioFFT=arr=>{try{
   if(!arr||!arr.length)return;
-  for(let i=0;i<32;i++){
-    const b=Math.max(0,Math.min(1,+arr[Math.min(7,Math.floor(i/4))]||0));
-    const v=b*(0.9+0.1*(1+Math.sin(i*1.7))/2);
-    vizFreq[i]+=(v-vizFreq[i])*0.9;
+  /* 2.20: 48 bandas reales, una por barrita. Si llega el formato viejo
+     de 8 bandas, se expande como antes. */
+  for(let i=0;i<48;i++){
+    const src=arr.length>=48?arr[i]:arr[Math.min(7,Math.floor(i/6))];
+    const b=Math.max(0,Math.min(1,+src||0));
+    vizFreq[i]+=(b-vizFreq[i])*(b>vizFreq[i]?0.9:0.45);
   }
   let s=0,m=0;
   for(let k=0;k<arr.length;k++){const b=Math.max(0,Math.min(1,+arr[k]||0));s+=b;if(b>m)m=b;}
@@ -1041,21 +1046,21 @@ function rgbTick(t){
       analyser.getByteFrequencyData(freqBytes);
       let bass=0;for(let i=0;i<6;i++)bass+=freqBytes[i]/255;bass/=6;
       targetLevel=bass;hasReal=true;lastLevelAt=now;
-      for(let i=0;i<32;i++){const v=freqBytes[Math.floor(i/32*freqBytes.length)]/255;vizFreq[i]+=(v-vizFreq[i])*0.8;}
+      for(let i=0;i<48;i++){const v=freqBytes[Math.floor(Math.pow(i/48,1.6)*freqBytes.length*0.75)]/255;vizFreq[i]+=(v-vizFreq[i])*0.8;}
     }catch(e){}
   }else if(!NAT&&!a.paused&&!hasReal){
     /* Web sin analyser aún: respiración suave hasta que arranque. */
     targetLevel=0.35+0.3*Math.sin(t/700);
   }
   /* En pausa el visualizador se aplana (no sigue respirando). */
-  if(a.paused){targetLevel=0.02;for(let i=0;i<32;i++)vizFreq[i]*=0.9;}
+  if(a.paused){targetLevel=0.02;for(let i=0;i<48;i++)vizFreq[i]*=0.9;}
   /* Ataque inmediato (el golpe sube al instante), caída lenta. */
   level+=(targetLevel-level)*(targetLevel>level?1.0:0.06);
   if(level<0.02&&a.paused)level=0.02;
   /* Teléfono: sin FFT todavía, las barras siguen el nivel crudo (planas,
      pero pulsando con la música). Nunca una onda seno con el tiempo. */
   if(NAT&&!a.paused&&!hasFft){
-    for(let i=0;i<32;i++){vizFreq[i]+=(level-vizFreq[i])*0.8;}
+    for(let i=0;i<48;i++){vizFreq[i]+=(level-vizFreq[i])*0.8;}
   }
   /* Detección de golpe: el nivel salta por encima de su promedio.
      Solo se dispara al cruzar el umbral (beatArmed), no mientras el
