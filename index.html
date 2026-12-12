@@ -179,6 +179,21 @@ html{scroll-behavior:smooth}
 .pnow{letter-spacing:2.5px}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 170px);transform:translateX(-50%) translateY(20px);background:rgba(24,24,27,.85);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(var(--acc-light-rgb),.4);color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;transition:.3s;z-index:50;box-shadow:0 0 20px rgba(var(--acc-rgb),.35);max-width:90vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%)}
+
+/* ---------- Efecto Liquid Glass (solo con body.glass) ---------- */
+body.glass .row,body.glass .hero,body.glass .stat,body.glass #lyrCard,body.glass #menu,body.glass .utils,body.glass .searchWrap{background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.05));backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);border:1px solid rgba(255,255,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 24px rgba(0,0,0,.25);border-radius:22px}
+body.glass .art{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);border:1px solid rgba(255,255,255,.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 8px 24px rgba(0,0,0,.3)}
+body.glass #mini{background:linear-gradient(135deg,rgba(255,255,255,.22),rgba(255,255,255,.07));backdrop-filter:blur(22px) saturate(1.8);-webkit-backdrop-filter:blur(22px) saturate(1.8);border:1px solid rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 12px 32px rgba(0,0,0,.4);border-radius:999px}
+body.glass #tabs{background:rgba(14,14,18,.55);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);border-top:1px solid rgba(255,255,255,.22)}
+body.glass #full{background:rgba(0,0,0,.35)}
+body.glass #coverBg{opacity:.9;filter:blur(60px) saturate(2) brightness(.65)}
+body.glass #cover{border:1px solid rgba(255,255,255,.45);box-shadow:0 24px 48px rgba(0,0,0,.55),0 0 48px hsl(var(--rgb-h),90%,55%,.35),inset 0 2px 0 rgba(255,255,255,.45)}
+body.glass #lyrCard.open{background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(0,0,0,.35));backdrop-filter:blur(28px) saturate(1.8);-webkit-backdrop-filter:blur(28px) saturate(1.8)}
+body.glass #menu{background:rgba(24,24,30,.6);backdrop-filter:blur(22px) saturate(1.8);-webkit-backdrop-filter:blur(22px) saturate(1.8);border:1px solid rgba(255,255,255,.28)}
+body.glass .searchWrap,body.glass .search{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6)}
+body.glass .phead button{backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);border:1px solid rgba(255,255,255,.35)}
+.glassBtn{flex:none;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:700;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25)}
+.glassBtn.on{background:var(--acc);border-color:var(--acc);box-shadow:0 0 18px rgba(var(--acc-rgb),.6)}
 </style>
 </head>
 <body>
@@ -431,7 +446,7 @@ function render(){
   }
   else if(view.t==='profile'){
     lib.innerHTML=`<h1>Perfil</h1>
-      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.8</span></div></div>
+      <div class="row"><div class="art">✦</div><div class="t"><b>Nova Música</b><span>Versión 2.9</span></div></div>
       <h2>Tu música</h2>
       <div class="stats"><div class="stat"><b>${songs.length}</b><span>Canciones</span></div><div class="stat"><b>${data.fav.length}</b><span>Favoritas</span></div></div>
       <h2>Tema de color</h2>
@@ -443,10 +458,28 @@ function render(){
         <button class="themeDot" data-theme="morado" style="background:#A855F7" aria-label="Morado"><span>Morado</span></button>
         <button class="themeDot" data-theme="naranja" style="background:#F97316" aria-label="Naranja"><span>Naranja</span></button>
         <button class="themeDot" data-theme="rosa" style="background:#EC4899" aria-label="Rosa"><span>Rosa</span></button>
+        <button class="themeDot" data-theme="negro" style="background:#111827;border:1px solid rgba(255,255,255,.4)" aria-label="Negro"><span>Negro</span></button>
+        <button class="themeDot" data-theme="amarillo" style="background:#FACC15" aria-label="Amarillo"><span>Amarillo</span></button>
+        <button class="themeDot" data-theme="turquesa" style="background:#2DD4BF" aria-label="Turquesa"><span>Turquesa</span></button>
+        <button class="themeDot" data-theme="cian" style="background:#22D3EE" aria-label="Cian"><span>Cian</span></button>
+        <button class="themeDot" data-theme="indigo" style="background:#6366F1" aria-label="Índigo"><span>Índigo</span></button>
+        <button class="themeDot" data-theme="magenta" style="background:#D946EF" aria-label="Magenta"><span>Magenta</span></button>
+        <button class="themeDot" data-theme="coral" style="background:#FB7185" aria-label="Coral"><span>Coral</span></button>
+        <button class="themeDot" data-theme="dorado" style="background:#F59E0B" aria-label="Dorado"><span>Dorado</span></button>
+        <button class="themeDot" data-theme="lima" style="background:#A3E635" aria-label="Lima"><span>Lima</span></button>
+        <button class="themeDot" data-theme="blanco" style="background:#FFFFFF" aria-label="Blanco"><span>Blanco</span></button>
+        <button class="themeDot" data-theme="gris" style="background:#9CA3AF" aria-label="Gris"><span>Gris</span></button>
+        <button class="themeDot" data-theme="cafe" style="background:#A16207" aria-label="Café"><span>Café</span></button>
+        <button class="themeDot" data-theme="salmon" style="background:#FB923C" aria-label="Salmón"><span>Salmón</span></button>
+        <button class="themeDot" data-theme="menta" style="background:#34D399" aria-label="Menta"><span>Menta</span></button>
+        <button class="themeDot" data-theme="lila" style="background:#C084FC" aria-label="Lila"><span>Lila</span></button>
+        <button class="themeDot" data-theme="azulcielo" style="background:#38BDF8" aria-label="Azul cielo"><span>Azul cielo</span></button>
       </div>
-      <div class="count" id="themeName"></div>`;
+      <div class="count" id="themeName"></div>
+      <h2>Efecto Liquid Glass</h2>
+      <div class="row" id="glassRow"><div class="art">◐</div><div class="t"><b>Liquid Glass</b><span>Transparente, como en iPhone</span></div><button class="glassBtn" id="glassBtn" aria-label="Activar o desactivar Liquid Glass">Apagado</button></div>`;
   }
-  if(view.t==='profile'){$$('#lib .themeDot').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.theme);toast('Tema '+THEMES[themeName].name);paint()});applyTheme(themeName);}
+  if(view.t==='profile'){$$('#lib .themeDot').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.theme);toast('Tema '+THEMES[themeName].name);paint()});applyTheme(themeName);const gb=$('#glassBtn');if(gb){gb.onclick=()=>{applyGlass(!glassOn);toast(glassOn?'Liquid Glass encendido':'Liquid Glass apagado');};gb.textContent=glassOn?'Encendido':'Apagado';gb.classList.toggle('on',glassOn);}}
   $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===view.t||(b.dataset.t==='player'&&$('#full').classList.contains('open'))));
   if(artObs)artObs.disconnect();
   observeArts();
@@ -700,7 +733,23 @@ const THEMES={
  verde:{name:'Verde',acc:'#22C55E',acc2:'#86EFAC',hue:142,accRgb:'34,197,94',acc2Rgb:'134,239,172',lightRgb:'187,247,208',dark:'#15803D',darkRgb:'21,128,61',midRgb:'22,101,52',deep:'#14532D',deepRgb:'20,83,45'},
  morado:{name:'Morado',acc:'#A855F7',acc2:'#D8B4FE',hue:272,accRgb:'168,85,247',acc2Rgb:'216,180,254',lightRgb:'233,213,255',dark:'#7E22CE',darkRgb:'126,34,206',midRgb:'107,33,168',deep:'#581C87',deepRgb:'88,28,135'},
  naranja:{name:'Naranja',acc:'#F97316',acc2:'#FDBA74',hue:21,accRgb:'249,115,22',acc2Rgb:'253,186,116',lightRgb:'254,215,170',dark:'#C2410C',darkRgb:'194,65,12',midRgb:'154,52,18',deep:'#7C2D12',deepRgb:'124,45,18'},
- rosa:{name:'Rosa',acc:'#EC4899',acc2:'#F9A8D4',hue:330,accRgb:'236,72,153',acc2Rgb:'249,168,212',lightRgb:'251,207,232',dark:'#BE185D',darkRgb:'190,24,93',midRgb:'157,23,77',deep:'#831843',deepRgb:'131,24,67'}
+ rosa:{name:'Rosa',acc:'#EC4899',acc2:'#F9A8D4',hue:330,accRgb:'236,72,153',acc2Rgb:'249,168,212',lightRgb:'251,207,232',dark:'#BE185D',darkRgb:'190,24,93',midRgb:'157,23,77',deep:'#831843',deepRgb:'131,24,67'},
+ negro:{name:'Negro',acc:'#E5E7EB',acc2:'#F9FAFB',hue:0,accRgb:'229,231,235',acc2Rgb:'249,250,251',lightRgb:'243,244,246',dark:'#9CA3AF',darkRgb:'156,163,175',midRgb:'107,114,128',deep:'#4B5563',deepRgb:'75,85,99'},
+ amarillo:{name:'Amarillo',acc:'#FACC15',acc2:'#FDE047',hue:48,accRgb:'250,204,21',acc2Rgb:'253,224,71',lightRgb:'254,249,195',dark:'#A16207',darkRgb:'161,98,7',midRgb:'133,77,14',deep:'#713F12',deepRgb:'113,63,18'},
+ turquesa:{name:'Turquesa',acc:'#2DD4BF',acc2:'#5EEAD4',hue:172,accRgb:'45,212,191',acc2Rgb:'94,234,212',lightRgb:'204,251,241',dark:'#0F766E',darkRgb:'15,118,110',midRgb:'17,94,89',deep:'#134E4A',deepRgb:'19,78,74'},
+ cian:{name:'Cian',acc:'#22D3EE',acc2:'#67E8F9',hue:187,accRgb:'34,211,238',acc2Rgb:'103,232,249',lightRgb:'207,250,254',dark:'#0891B2',darkRgb:'8,145,178',midRgb:'21,94,117',deep:'#164E63',deepRgb:'22,78,99'},
+ indigo:{name:'Índigo',acc:'#6366F1',acc2:'#A5B4FC',hue:231,accRgb:'99,102,241',acc2Rgb:'165,180,252',lightRgb:'224,231,255',dark:'#4338CA',darkRgb:'67,56,202',midRgb:'55,48,163',deep:'#312E81',deepRgb:'49,46,129'},
+ magenta:{name:'Magenta',acc:'#D946EF',acc2:'#F0ABFC',hue:292,accRgb:'217,70,239',acc2Rgb:'240,171,252',lightRgb:'250,232,255',dark:'#A21CAF',darkRgb:'162,28,175',midRgb:'134,25,143',deep:'#701A75',deepRgb:'112,26,117'},
+ coral:{name:'Coral',acc:'#FB7185',acc2:'#FDA4AF',hue:350,accRgb:'251,113,133',acc2Rgb:'253,164,175',lightRgb:'255,228,230',dark:'#E11D48',darkRgb:'225,29,72',midRgb:'190,18,60',deep:'#881337',deepRgb:'136,19,55'},
+ dorado:{name:'Dorado',acc:'#F59E0B',acc2:'#FCD34D',hue:38,accRgb:'245,158,11',acc2Rgb:'252,211,77',lightRgb:'254,243,199',dark:'#B45309',darkRgb:'180,83,9',midRgb:'146,64,14',deep:'#78350F',deepRgb:'120,53,15'},
+ lima:{name:'Lima',acc:'#A3E635',acc2:'#D9F99D',hue:84,accRgb:'163,230,53',acc2Rgb:'217,249,157',lightRgb:'247,254,231',dark:'#4D7C0F',darkRgb:'77,124,15',midRgb:'63,98,18',deep:'#365314',deepRgb:'54,83,20'},
+ blanco:{name:'Blanco',acc:'#FFFFFF',acc2:'#F3F4F6',hue:0,accRgb:'255,255,255',acc2Rgb:'243,244,246',lightRgb:'255,255,255',dark:'#9CA3AF',darkRgb:'156,163,175',midRgb:'107,114,128',deep:'#4B5563',deepRgb:'75,85,99'},
+ gris:{name:'Gris',acc:'#9CA3AF',acc2:'#D1D5DB',hue:220,accRgb:'156,163,175',acc2Rgb:'209,213,219',lightRgb:'243,244,246',dark:'#6B7280',darkRgb:'107,114,128',midRgb:'75,85,99',deep:'#374151',deepRgb:'55,65,81'},
+ cafe:{name:'Café',acc:'#A16207',acc2:'#CA8A04',hue:32,accRgb:'161,98,7',acc2Rgb:'202,138,4',lightRgb:'254,243,199',dark:'#92400E',darkRgb:'146,64,14',midRgb:'120,53,15',deep:'#451A03',deepRgb:'69,26,3'},
+ salmon:{name:'Salmón',acc:'#FB923C',acc2:'#FDBA74',hue:20,accRgb:'251,146,60',acc2Rgb:'253,186,116',lightRgb:'255,237,213',dark:'#EA580C',darkRgb:'234,88,12',midRgb:'194,65,12',deep:'#7C2D12',deepRgb:'124,45,18'},
+ menta:{name:'Menta',acc:'#34D399',acc2:'#6EE7B7',hue:158,accRgb:'52,211,153',acc2Rgb:'110,231,183',lightRgb:'209,250,229',dark:'#059669',darkRgb:'5,150,105',midRgb:'6,95,70',deep:'#064E3B',deepRgb:'6,78,59'},
+ lila:{name:'Lila',acc:'#C084FC',acc2:'#D8B4FE',hue:270,accRgb:'192,132,252',acc2Rgb:'216,180,254',lightRgb:'243,232,255',dark:'#9333EA',darkRgb:'147,51,234',midRgb:'126,34,206',deep:'#581C87',deepRgb:'88,28,135'},
+ azulcielo:{name:'Azul cielo',acc:'#38BDF8',acc2:'#7DD3FC',hue:199,accRgb:'56,189,248',acc2Rgb:'125,211,252',lightRgb:'224,242,254',dark:'#0284C7',darkRgb:'2,132,199',midRgb:'12,74,110',deep:'#0C4A6E',deepRgb:'12,74,110'}
 };
 let themeName='rojo';
 try{themeName=localStorage.getItem('mi-musica-theme')||'nova'}catch(e){}
@@ -720,6 +769,19 @@ function applyTheme(name){
   const n=$('#themeName');if(n)n.textContent='Tema actual: '+t.name;
 }
 applyTheme(themeName);
+
+/* ---------- Efecto Liquid Glass ---------- */
+/* Interruptor en Perfil, guardado en el teléfono. Funciona con cualquier tema de color. */
+let glassOn=false;
+try{glassOn=localStorage.getItem('mi-musica-glass')==='1'}catch(e){}
+function applyGlass(on){
+  glassOn=!!on;
+  document.body.classList.toggle('glass',glassOn);
+  try{localStorage.setItem('mi-musica-glass',glassOn?'1':'0')}catch(e){}
+  const b=document.getElementById('glassBtn');
+  if(b){b.textContent=glassOn?'Encendido':'Apagado';b.classList.toggle('on',glassOn);}
+}
+applyGlass(glassOn);
 
 /* ---------- Brillo RGB al ritmo de la música ---------- */
 /* El teléfono manda el nivel real de la música cada 150 ms (Visualizer
