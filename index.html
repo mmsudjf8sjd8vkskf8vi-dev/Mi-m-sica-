@@ -546,6 +546,501 @@ body.glass #full{background:linear-gradient(180deg,rgba(10,6,24,.55),rgba(2,2,10
    play/pausa es solo border-radius .35s, no ocurre por frame. */
 #cover.playing{will-change:transform}
 
+
+/* ================= Liquid Glass — botones de cristal, colores Galaxia =================
+   Referencia del usuario: Liquid Glass (tarjetas y botones de vidrio translucido,
+   boton central solido con anillo de cristal). Aqui NO es rojo/naranja ni lavanda
+   claro: todo es Galaxia — violeta #8B5CF6 y cian #22D3EE sobre fondo oscuro.
+   Solo CSS, al final de <style> para que gane a Galaxia. Sin tocar IDs, HTML ni JS.
+   Blur maximo 12px en botones (120 fps); solo transform/opacity en animaciones. */
+
+:root{--glass-bg:linear-gradient(135deg,rgba(255,255,255,.30),rgba(255,255,255,.12));--glass-brd:rgba(255,255,255,.45);--glass-sh:0 8px 24px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.12)}
+
+/* --- Botones redondos de cristal: base comun --- */
+.ctrl button,#bFav,#bShare,.phead button,#photoClose{
+  background:var(--glass-bg);
+  backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
+  border:1px solid var(--glass-brd);
+  box-shadow:var(--glass-sh);
+  color:#fff;
+}
+/* --- Controles principales: juntos y centrados, como en la referencia --- */
+.ctrl{justify-content:center;gap:16px}
+.ctrl button{width:56px;height:56px}
+.ctrl button:active{background:linear-gradient(135deg,rgba(139,92,246,.45),rgba(34,211,238,.35));box-shadow:var(--glass-sh),0 0 18px rgba(34,211,238,.45)}
+/* Anterior / siguiente: circulos de cristal de 56px, icono blanco */
+#bPrev,#bNext{width:56px;height:56px;color:#fff}
+#bPrev svg,#bNext svg{width:28px;height:28px}
+/* Aleatorio / repetir: circulos de cristal mas chicos (44px), apagados si estan off */
+#bShuf,#bRep{width:44px;height:44px;color:rgba(255,255,255,.65);background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.06))}
+#bShuf svg,#bRep svg{width:22px;height:22px}
+#bShuf.on,#bRep.on{color:#fff;background:linear-gradient(135deg,rgba(139,92,246,.75),rgba(34,211,238,.65));border-color:rgba(34,211,238,.65);box-shadow:var(--glass-sh),0 0 18px rgba(34,211,238,.5)}
+#bShuf.on .dot,#bRep.on .dot{background:#fff;box-shadow:0 0 8px #fff}
+/* Play: 84px, degradado violeta->cian (nunca rojo), icono blanco, anillo de cristal
+   y glow con el golpe real. Pulso suave maximo .04, como pide la tarea. */
+#bPlay{
+  width:84px;height:84px;margin:0 6px;color:#fff;
+  background:linear-gradient(135deg,#8B5CF6,#22D3EE);
+  border:1px solid rgba(255,255,255,.55);
+  box-shadow:0 16px 38px rgba(139,92,246,.55),0 0 calc(18px + var(--beat)*34px) rgba(34,211,238,.55),0 0 0 6px rgba(255,255,255,.14),inset 0 2px 6px rgba(255,255,255,.5),inset 0 -3px 8px rgba(0,0,0,.25);
+  scale:calc(1 + var(--beat)*.04);
+}
+#bPlay svg{width:38px;height:38px}
+#bPlay:active{transform:scale(.93)}
+/* --- Arriba: atras / menu, y favorito / compartir: circulos de cristal 44px --- */
+.phead button{width:44px;height:44px}
+#bFav,#bShare{width:44px;height:44px;color:#fff}
+#bFav.on{color:#fff;background:linear-gradient(135deg,rgba(139,92,246,.85),rgba(34,211,238,.85));border-color:rgba(255,255,255,.55);filter:drop-shadow(0 0 14px rgba(34,211,238,.7))}
+#bFav.on svg{fill:#fff}
+#photoClose{background:var(--glass-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--glass-brd);box-shadow:var(--glass-sh)}
+/* --- Utilidades: pastillas de cristal en una fila --- */
+.utils{
+  background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(255,255,255,.06));
+  backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 8px 24px rgba(0,0,0,.3);
+}
+.utils button{
+  background:rgba(255,255,255,.10);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,.28);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
+  color:rgba(255,255,255,.85);
+}
+.utils button.on{color:#fff;background:linear-gradient(135deg,#8B5CF6,#22D3EE);border-color:rgba(255,255,255,.5);box-shadow:0 4px 16px rgba(139,92,246,.5),inset 0 1px 0 rgba(255,255,255,.5)}
+/* --- Mini reproductor: play de cristal, degradado violeta->cian solo al sonar --- */
+#mini{
+  background:linear-gradient(135deg,rgba(255,255,255,.20),rgba(255,255,255,.07));
+  border:1px solid rgba(255,255,255,.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 16px 40px rgba(0,0,0,.55);
+}
+#mini button{
+  width:46px;height:46px;color:#fff;
+  background:var(--glass-bg);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border:1px solid var(--glass-brd);
+  box-shadow:var(--glass-sh);
+  scale:calc(1 + var(--beat)*.04);
+}
+body.is-playing #mini button{background:linear-gradient(135deg,#8B5CF6,#22D3EE);border-color:rgba(255,255,255,.55);box-shadow:0 6px 20px rgba(139,92,246,.55),0 0 calc(10px + var(--beat)*20px) rgba(34,211,238,.5),inset 0 2px 4px rgba(255,255,255,.5)}
+/* --- Dock inferior: misma posicion, pestaña activa = pastilla de cristal --- */
+#tabs{
+  background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(16,16,25,.78));
+  backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 16px 40px rgba(0,0,0,.55);
+}
+#tabs button{color:rgba(255,255,255,.65);border:1px solid transparent}
+#tabs button.on{
+  color:#fff;
+  background:linear-gradient(135deg,rgba(139,92,246,.38),rgba(34,211,238,.28));
+  border:1px solid rgba(255,255,255,.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4);
+}
+#tabs button[data-t="player"].on svg{background:linear-gradient(135deg,#8B5CF6,#22D3EE);border:1px solid rgba(255,255,255,.55);box-shadow:0 6px 20px rgba(139,92,246,.55),inset 0 1px 0 rgba(255,255,255,.5)}
+/* --- Otros botones de cristal (menu, hojas): pastillas translucidas, sin tocar logica --- */
+#menu{background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(24,24,30,.92));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.35)}
+#menu button{border:1px solid transparent}
+#menu button:active{background:linear-gradient(135deg,rgba(139,92,246,.35),rgba(34,211,238,.25))}
+
+/* ================= Negro a transparente — Liquid Glass =================
+   Variante pedida por Alejandro: "Negro a transparente líquido glas".
+   Solo colores, al final de <style> para que gane a Galaxia y al Liquid
+   Glass violeta/cian. Nada de violeta, cian, rojo ni azul como acento:
+   todo es negro -> transparente con cristal blanco, icono blanco.
+   Blur maximo 12px en botones (120 fps); solo transform/opacity. */
+:root{--gal-violet:#000000;--gal-cyan:#FFFFFF;--acc:#FFFFFF;--acc2:#E5E7EB;--acc-rgb:255,255,255;--acc2-rgb:229,231,235;--acc-light-rgb:255,255,255;--acc-dark:#6B7280;--acc-dark-rgb:107,114,128;--acc-mid-rgb:55,65,81;--acc-deep:#111827;--acc-deep-rgb:17,24,39;--bg:#000000;--rgb-h:0}
+
+/* Fondo: negro puro a transparente, sin nebulosa violeta/cian */
+html,body{
+  background:
+    radial-gradient(900px 520px at 16% -6%, rgba(255,255,255,.08), transparent 65%),
+    radial-gradient(820px 500px at 90% 32%, rgba(255,255,255,.05), transparent 65%),
+    radial-gradient(720px 520px at 50% 112%, rgba(255,255,255,.06), transparent 60%),
+    #000000;
+}
+body::after{ /* estrellas blancas, sin cian ni violeta */
+  background-image:
+    radial-gradient(1px 1px at 20px 30px,#fff,transparent),
+    radial-gradient(1px 1px at 90px 120px,rgba(255,255,255,.8),transparent),
+    radial-gradient(1.5px 1.5px at 160px 60px,#fff,transparent),
+    radial-gradient(1px 1px at 200px 200px,#fff,transparent),
+    radial-gradient(1.5px 1.5px at 40px 180px,rgba(255,255,255,.9),transparent),
+    radial-gradient(1px 1px at 120px 220px,#fff,transparent);
+}
+#full{
+  background:
+    radial-gradient(700px 420px at 50% -6%, rgba(255,255,255,.08), transparent 65%),
+    radial-gradient(560px 380px at 90% 88%, rgba(255,255,255,.05), transparent 65%),
+    linear-gradient(180deg,#0A0A0A 0%,#050505 45%,#000000 100%);
+}
+body.glass #full{background:linear-gradient(180deg,rgba(0,0,0,.55),rgba(0,0,0,.45))}
+/* Glow al ritmo: blanco/gris, sin tinte de color (no depende del hue) */
+#rgbGlow{
+  background:
+    radial-gradient(75% 50% at 50% 8%,rgba(255,255,255,calc(.20 + var(--rgb-i)*.30)),transparent 70%),
+    radial-gradient(60% 42% at 88% 95%,rgba(255,255,255,calc(.12 + var(--rgb-i)*.20)),transparent 70%),
+    radial-gradient(50% 38% at 8% 78%,rgba(255,255,255,calc(.10 + var(--rgb-i)*.16)),transparent 70%);
+}
+/* Portada: brillo blanco, sigue girando como vinilo, sin rebote ni escala */
+#cover{box-shadow:0 24px 48px rgba(0,0,0,.55),0 0 48px rgba(255,255,255,.18),inset 0 2px 0 rgba(255,255,255,.35)}
+body.glass #cover{box-shadow:0 24px 48px rgba(0,0,0,.55),0 0 48px rgba(255,255,255,.18),inset 0 2px 0 rgba(255,255,255,.45)}
+#cover::before{
+  border:2px solid rgba(255,255,255,.45);
+  background:
+    radial-gradient(circle 5px at 50% 0%,#FFFFFF 0 4px,transparent 5px),
+    radial-gradient(circle 4px at 100% 50%,rgba(255,255,255,.85) 0 3px,transparent 4px);
+  box-shadow:0 0 calc(10px + var(--beat)*26px) rgba(255,255,255,.45),0 0 calc(22px + var(--beat)*36px) rgba(255,255,255,.20);
+}
+/* Play de Galaxia: glow blanco/negro, sin violeta/cian */
+#bPlay{box-shadow:0 16px 38px rgba(0,0,0,.6),0 0 calc(18px + var(--beat)*34px) rgba(255,255,255,.35),inset 0 2px 6px rgba(255,255,255,.42),inset 0 -3px 8px rgba(0,0,0,.25)}
+/* --- Liquid Glass negro a transparente: todos los botones --- */
+.ctrl button:active{background:linear-gradient(135deg,rgba(255,255,255,.28),rgba(0,0,0,.40));box-shadow:var(--glass-sh),0 0 18px rgba(255,255,255,.35)}
+#bShuf.on,#bRep.on{color:#fff;background:linear-gradient(135deg,rgba(0,0,0,.85),rgba(255,255,255,.18));border-color:rgba(255,255,255,.55);box-shadow:var(--glass-sh),0 0 18px rgba(255,255,255,.35)}
+#bShuf.on .dot,#bRep.on .dot{background:#fff;box-shadow:0 0 8px #fff}
+/* Play: negro a transparente, icono blanco, anillo de cristal blanco */
+#bPlay{
+  background:linear-gradient(135deg,rgba(0,0,0,.85),rgba(255,255,255,.08));
+  border:1px solid rgba(255,255,255,.55);
+  box-shadow:0 16px 38px rgba(0,0,0,.65),0 0 calc(18px + var(--beat)*34px) rgba(255,255,255,.35),0 0 0 6px rgba(255,255,255,.14),inset 0 2px 6px rgba(255,255,255,.5),inset 0 -3px 8px rgba(0,0,0,.25);
+}
+#bFav.on{color:#fff;background:linear-gradient(135deg,rgba(0,0,0,.85),rgba(255,255,255,.18));border-color:rgba(255,255,255,.55);filter:drop-shadow(0 0 14px rgba(255,255,255,.5))}
+.utils button.on{color:#fff;background:linear-gradient(135deg,rgba(0,0,0,.85),rgba(255,255,255,.18));border-color:rgba(255,255,255,.5);box-shadow:0 4px 16px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.5)}
+body.is-playing #mini button{background:linear-gradient(135deg,rgba(0,0,0,.85),rgba(255,255,255,.18));border-color:rgba(255,255,255,.55);box-shadow:0 6px 20px rgba(0,0,0,.55),0 0 calc(10px + var(--beat)*20px) rgba(255,255,255,.35),inset 0 2px 4px rgba(255,255,255,.5)}
+#tabs button.on{
+  background:linear-gradient(135deg,rgba(255,255,255,.22),rgba(0,0,0,.45));
+}
+#tabs button[data-t="player"].on svg{background:linear-gradient(135deg,rgba(0,0,0,.85),rgba(255,255,255,.18));border:1px solid rgba(255,255,255,.55);box-shadow:0 6px 20px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.5)}
+#menu button:active{background:linear-gradient(135deg,rgba(255,255,255,.28),rgba(0,0,0,.35))}
+
+
+/* ================= Espaciado — nada junto (negro Liquid Glass) =================
+   Pedido por Alejandro: "No quiero que esté todo junto".
+   Solo espaciado/margenes/padding/gap, al final de <style> para que gane a
+   Galaxia, Liquid Glass y Negro. Sin quitar ninguna funcion ni boton, sin
+   cambiar colores, IDs, HTML ni JS. Los margenes son estaticos (no animan
+   layout por frame), asi que no rompen los 120 fps. #full ya es scrollable,
+   asi que el aire extra se ve al bajar, no se recorta nada. */
+
+/* --- Grupos del reproductor: aire generoso entre cada grupo --- */
+.pbody{padding-top:24px;padding-bottom:calc(env(safe-area-inset-bottom) + 140px)}
+.phead{padding-bottom:18px}
+#cover{margin:10px auto 28px}
+.tt{margin-top:32px;gap:16px}
+#viz{margin:24px 0 8px}
+#seek{margin-top:28px}
+.times{margin-top:12px}
+/* --- Controles principales: separados, centrados, con aire arriba y abajo --- */
+.ctrl{margin-top:28px;padding:12px 0;justify-content:center;gap:32px}
+#bPlay{width:84px;height:84px;margin:0 4px}
+#bPrev,#bNext{width:56px;height:56px}
+#bShuf,#bRep{width:44px;height:44px}
+/* --- Utilidades: 2 filas con aire, ya no 5 apretadas en una barrita --- */
+.utils{
+  margin-top:28px;padding:14px;gap:16px;
+  flex-wrap:wrap;justify-content:center;align-content:center;
+  border-radius:28px;
+}
+.utils button{
+  flex:0 1 calc((100% - 32px) / 3);
+  min-width:64px;max-width:120px;
+  padding:14px 10px;gap:6px;
+}
+/* --- Volumen y letra/cola/ecualizador: separados de lo de arriba --- */
+.volRow{margin-top:28px;gap:16px}
+#lyrCard{margin-top:28px}
+#qPanel,#eqPanel{margin-top:28px}
+/* --- Mini reproductor: mas separado del dock inferior --- */
+#mini{
+  bottom:calc(env(safe-area-inset-bottom) + 104px);
+  gap:16px;padding:10px 18px 10px 10px;
+}
+/* --- Dock inferior: mas aire entre pestañas --- */
+#tabs{
+  padding:10px 10px calc(10px + env(safe-area-inset-bottom));
+  gap:8px;
+}
+#tabs button{margin:4px;gap:6px}
+
+
+/* ================= Limpio — funciones secundarias al menú (negro Liquid Glass) =================
+   Decisión: la pantalla principal queda limpia (portada, título, favorito/compartir,
+   visualizador, progreso, controles principales y volumen). Letra, Cola, Mini,
+   Ecualizador y Bocina viven en el menú de 3 puntos (#bMenu / #menu). El HTML y los
+   IDs de .utils se conservan intactos, solo se ocultan por CSS, así ningún handler
+   de JS se rompe. */
+/* Ocultar la fila de funciones secundarias en la pantalla principal */
+#full .utils{display:none!important}
+/* El menú de 3 puntos, en vidrio negro a transparente, con filas claras */
+#menu{background:linear-gradient(135deg,rgba(0,0,0,.88),rgba(255,255,255,.07));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.35);border-radius:22px;padding:10px;min-width:230px;box-shadow:0 24px 56px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.25)}
+#menu button{display:block;width:100%;text-align:left;padding:13px 16px;font-size:15.5px;color:#fff;background:transparent;border:1px solid transparent;border-radius:12px}
+#menu button:active{background:rgba(255,255,255,.16)}
+#menu .sub button{background:rgba(255,255,255,.08)}
+#menu .sub button.on{background:linear-gradient(135deg,rgba(0,0,0,.85),rgba(255,255,255,.14));border-color:rgba(255,255,255,.4)}
+/* Con .utils fuera, el volumen queda con aire propio bajo los controles */
+#full .volRow{margin-top:32px}
+
+
+/* ================= Botones más chicos (negro Liquid Glass, limpio) =================
+   Pedido por Alejandro: los botones estaban un poco grandes. Solo tamaños, en la
+   última capa para que gane a todas las anteriores. Sin tocar IDs, HTML ni JS.
+   Se mantiene el vidrio negro a transparente y el espaciado amplio entre grupos. */
+#bPlay{width:64px;height:64px;margin:0 6px}
+#bPlay svg{width:30px;height:30px}
+#bPrev,#bNext{width:44px;height:44px}
+#bPrev svg,#bNext svg{width:22px;height:22px}
+#bShuf,#bRep{width:36px;height:36px}
+#bShuf svg,#bRep svg{width:18px;height:18px}
+.ctrl{gap:28px}
+#mini #mPlay{width:40px;height:40px}
+#mini #mPlay svg{width:20px;height:20px}
+#back,#bMenu{width:38px;height:38px}
+.phead button svg{width:20px;height:20px}
+#bFav,#bShare{width:38px;height:38px}
+#bFav svg,#bShare svg{width:20px;height:20px}
+#menu button{padding:10px 13px;font-size:14px}
+#menu .sub button{padding:7px 11px;font-size:12.5px}
+#tabs button svg{width:21px;height:21px}
+#tabs button[data-t="player"].on svg{width:36px;height:36px;padding:8px}
+
+
+/* ================= Barra inferior — Opción C: cápsula chica sin letras (negro Liquid Glass) =================
+   Pedido por Alejandro (Opción C). La barra de Inicio, Buscar, Reproduciendo, Biblioteca y Perfil
+   deja de ser un dock ancho de borde a borde y pasa a ser una cápsula pequeña, centrada y flotante,
+   solo con iconos, sin letras. Las letras quedan en el HTML (y en aria-label) para accesibilidad;
+   solo se ocultan por CSS. No se toca ningún ID, clase, data-t ni la lógica de JS. */
+#tabs{
+  left:50%;right:auto;transform:translateX(-50%);
+  bottom:calc(10px + env(safe-area-inset-bottom));
+  width:min(330px,calc(100% - 32px));max-width:330px;height:58px;
+  padding:0 14px;
+  background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(0,0,0,.72));
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,.35);border-radius:999px;
+  box-shadow:0 16px 40px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.3);
+  display:flex;align-items:center;justify-content:space-evenly;gap:0;
+}
+#tabs button{
+  flex:0 0 auto;width:44px;height:44px;margin:0;padding:0;
+  display:flex;align-items:center;justify-content:center;
+  font-size:0;line-height:0;gap:0;
+  color:rgba(255,255,255,.65);background:transparent;border:1px solid transparent;border-radius:50%;
+}
+#tabs button svg{width:22px;height:22px;border:none;padding:0}
+#tabs button[data-t="profile"] svg{border:none;padding:0}
+#tabs button.on{color:#fff;background:transparent;border-color:transparent;box-shadow:none}
+#tabs button.on::after{display:none}
+#tabs button.on svg{
+  width:40px;height:40px;padding:9px;box-sizing:border-box;
+  background:#fff;color:#000;border-radius:50%;border:none;
+  box-shadow:0 4px 14px rgba(255,255,255,.25);
+}
+#tabs button[data-t="player"].on svg{
+  width:40px;height:40px;padding:9px;box-sizing:border-box;
+  background:#fff;color:#000;border-radius:50%;border:none;
+  box-shadow:0 4px 14px rgba(255,255,255,.25);
+}
+#tabs button:active{transform:scale(.92)}
+
+
+/* ================= Más Liquid Glass — biblioteca y fondo (negro a transparente) =================
+   Pedido por Alejandro: "Quiero más en los dos" (biblioteca y fondo).
+   Solo CSS, última capa antes de </style> para que gane a todas las anteriores.
+   Sin tocar IDs, HTML ni JS. Sin color: todo negro -> transparente con cristal
+   blanco, icono/texto blanco. Blur máximo 14px en las tarjetas (nunca más de 16px),
+   solo transform/opacity en animaciones, para no romper los 120 fps.
+   Nota de rendimiento: el blur vive en #lib y en .pbody (14px). El velo de fondo
+   body::before NO lleva backdrop-filter propio, para no sumar un segundo blur a
+   pantalla completa sobre el de #lib; su efecto de vidrio viene de su degradado
+   translúcido y de sus brillos. */
+
+/* --- Fondo: velo de vidrio grande detrás de todo el contenido --- */
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,.03) 38%,rgba(0,0,0,.28) 72%,rgba(255,255,255,.06)),
+    radial-gradient(900px 520px at 18% -6%,rgba(255,255,255,.12),transparent 65%),
+    radial-gradient(820px 500px at 88% 96%,rgba(255,255,255,.08),transparent 65%),
+    linear-gradient(180deg,rgba(0,0,0,.30),rgba(0,0,0,0) 30%,rgba(0,0,0,0) 70%,rgba(0,0,0,.35));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(255,255,255,.08);
+}
+/* #lib ya tiene z-index:1, así que queda por encima del velo; #full (z-index:10) también. */
+
+/* --- Panel de vidrio grande detrás de la biblioteca --- */
+#lib{
+  background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.05) 55%,rgba(0,0,0,.32));
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.35);border-radius:28px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.10),0 16px 40px rgba(0,0,0,.5);
+}
+/* --- Panel de vidrio grande detrás del contenido del reproductor --- */
+#full .pbody{
+  position:relative;
+  background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.05) 55%,rgba(0,0,0,.32));
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.35);border-radius:28px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.10),0 16px 40px rgba(0,0,0,.5);
+}
+/* --- Portada: brillo de vidrio más fuerte (la foto sigue girando, sin rebote ni escala) --- */
+#cover{position:relative;border:1px solid rgba(255,255,255,.55);box-shadow:0 24px 48px rgba(0,0,0,.55),0 0 48px rgba(255,255,255,.20),inset 0 2px 0 rgba(255,255,255,.55),inset 0 -2px 8px rgba(255,255,255,.14)}
+#cover::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.30),transparent 32%,transparent 68%,rgba(255,255,255,.12))}
+
+/* --- Biblioteca: cada fila / tarjeta, una tarjeta de vidrio clara --- */
+.row,.hero,.stat,.plItem,.vizStyle{
+  background:linear-gradient(135deg,rgba(255,255,255,.20),rgba(255,255,255,.06) 55%,rgba(0,0,0,.30));
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.35);border-radius:20px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.10),0 10px 28px rgba(0,0,0,.45);
+}
+.row b,.hero .t b,.stat b,.plItem{color:#fff}
+.row span,.hero .t span,.stat span{color:rgba(255,255,255,.78)}
+.row .art,.hero .art{border:1px solid rgba(255,255,255,.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 6px 18px rgba(0,0,0,.4)}
+/* Fila sonando: vidrio más brillante + borde blanco a la izquierda */
+.row.on{
+  background:linear-gradient(135deg,rgba(255,255,255,.32),rgba(255,255,255,.10) 55%,rgba(0,0,0,.28));
+  border:1px solid rgba(255,255,255,.55);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 3px 0 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(255,255,255,.12),0 10px 28px rgba(0,0,0,.5);
+}
+.row.on b{color:#fff}
+/* Buscador y botón atrás: mismo vidrio, más visible */
+.searchWrap,.search,.back{
+  background:linear-gradient(135deg,rgba(255,255,255,.20),rgba(255,255,255,.06) 55%,rgba(0,0,0,.30));
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 10px 28px rgba(0,0,0,.4);
+}
+/* Hero "Reproduciendo ahora": vidrio más brillante */
+.hero{
+  background:linear-gradient(135deg,rgba(255,255,255,.26),rgba(255,255,255,.08) 60%,rgba(0,0,0,.30));
+  border:1px solid rgba(255,255,255,.45);
+}
+/* --- Hojas / paneles (buscar, perfil, letra, cola, ecualizador, visualizador, listas): mismo vidrio --- */
+#lyrCard,#qPanel,#eqPanel,#vizSheet,#plPanel{
+  background:linear-gradient(135deg,rgba(255,255,255,.20),rgba(255,255,255,.06) 55%,rgba(0,0,0,.34));
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.35);border-radius:24px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 16px 40px rgba(0,0,0,.55);
+}
+#vizSheet,#plPanel{border-radius:28px 28px 0 0}
+#lyrCard.open{background:linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,.08) 55%,rgba(0,0,0,.32))}
+
+
+
+/* ================= Liquid Glass MUCHO más visible — negro a transparente =================
+   Pedido por Alejandro: "Y el liquid glass??? No lo miro".
+   Problema: vidrio negro sobre fondo negro casi no se veía (borde .35, brillo .45).
+   Arreglo: bordes blancos gruesos, brillo superior fuerte, brillo diagonal en el
+   degradado de fondo, relleno con más contraste (blanco .22-.32 arriba -> negro .45
+   abajo) y manchas de luz blancas detrás de los paneles para que el vidrio tenga
+   algo que reflejar. Todo monocromo negro/blanco, sin color. Blur 12-14px, nunca
+   más de 16px. Solo CSS, última capa antes de la etiqueta de cierre de estilo, gana a todas las anteriores.
+   Sin tocar IDs, HTML ni JS. Solo transform/opacity en animaciones (120 fps). */
+
+/* --- Luz detrás del vidrio: manchas blancas más fuertes para que el cristal se lea --- */
+body::before{
+  background:
+    linear-gradient(135deg,rgba(255,255,255,.22),rgba(255,255,255,.06) 38%,rgba(0,0,0,.30) 72%,rgba(255,255,255,.10)),
+    radial-gradient(900px 520px at 18% -6%,rgba(255,255,255,.22),transparent 65%),
+    radial-gradient(820px 500px at 88% 96%,rgba(255,255,255,.16),transparent 65%),
+    radial-gradient(600px 400px at 50% 42%,rgba(255,255,255,.10),transparent 70%),
+    linear-gradient(180deg,rgba(0,0,0,.30),rgba(0,0,0,0) 30%,rgba(0,0,0,0) 70%,rgba(0,0,0,.35));
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.35),inset 0 -1px 0 rgba(255,255,255,.14);
+}
+
+/* --- Paneles grandes (biblioteca y reproductor): borde 2px, brillo diagonal visible --- */
+#lib,#full .pbody{
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.35),transparent 30%,transparent 70%,rgba(255,255,255,.14)),
+    linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,.08) 55%,rgba(0,0,0,.45));
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  border:2px solid rgba(255,255,255,.85);border-radius:28px;
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -2px 0 rgba(255,255,255,.16),inset 2px 0 0 rgba(255,255,255,.22),0 16px 40px rgba(0,0,0,.55),0 0 24px rgba(255,255,255,.12);
+}
+
+/* --- Portada: marco de vidrio grueso y brillo diagonal más fuerte --- */
+#cover{
+  border:2px solid rgba(255,255,255,.9);
+  box-shadow:0 24px 48px rgba(0,0,0,.55),0 0 48px rgba(255,255,255,.28),inset 0 2px 0 rgba(255,255,255,.85),inset 0 -2px 8px rgba(255,255,255,.20);
+}
+#cover::after{background:linear-gradient(135deg,rgba(255,255,255,.45),transparent 32%,transparent 68%,rgba(255,255,255,.20))}
+
+/* --- Botones redondos: vidrio obvio, borde 1.5px blanco .85, brillo superior 2px --- */
+#bPrev,#bNext,#bShuf,#bRep,#mPlay,#back,#bMenu,#bFav,#bShare{
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.38),transparent 32%,transparent 70%,rgba(255,255,255,.16)),
+    linear-gradient(135deg,rgba(255,255,255,.30),rgba(255,255,255,.08) 50%,rgba(0,0,0,.45));
+  backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
+  border:1.5px solid rgba(255,255,255,.85);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -2px 6px rgba(255,255,255,.16),0 8px 22px rgba(0,0,0,.55),0 0 16px rgba(255,255,255,.14);
+  color:#fff;
+}
+/* Play: el más vidrioso de todos — borde 2px, relleno más claro, anillo y glow blancos */
+#bPlay{
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.48),transparent 32%,transparent 68%,rgba(255,255,255,.22)),
+    linear-gradient(135deg,rgba(255,255,255,.34),rgba(255,255,255,.10) 45%,rgba(0,0,0,.50));
+  backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
+  border:2px solid rgba(255,255,255,.9);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.85),inset 0 -3px 10px rgba(255,255,255,.20),0 0 0 6px rgba(255,255,255,.22),0 12px 32px rgba(0,0,0,.6),0 0 32px rgba(255,255,255,.30);
+  color:#fff;
+}
+#bShuf.on,#bRep.on,#bFav.on{
+  border:1.5px solid rgba(255,255,255,.95);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.85),0 0 18px rgba(255,255,255,.35);
+}
+
+/* --- Cápsula inferior, menú y mini reproductor: borde 2px, brillo visible --- */
+#tabs{
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.38),transparent 30%,transparent 70%,rgba(255,255,255,.16)),
+    linear-gradient(135deg,rgba(255,255,255,.30),rgba(255,255,255,.08) 55%,rgba(0,0,0,.55));
+  backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
+  border:2px solid rgba(255,255,255,.85);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -2px 0 rgba(255,255,255,.14),0 12px 32px rgba(0,0,0,.6),0 0 20px rgba(255,255,255,.14);
+}
+#menu{
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.35),transparent 30%,transparent 70%,rgba(255,255,255,.14)),
+    linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,.08) 55%,rgba(0,0,0,.55));
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  border:2px solid rgba(255,255,255,.85);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.8),0 16px 40px rgba(0,0,0,.6),0 0 20px rgba(255,255,255,.12);
+}
+#menu button{border-bottom:1px solid rgba(255,255,255,.28)}
+#mini{
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.35),transparent 30%,transparent 70%,rgba(255,255,255,.14)),
+    linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,.08) 55%,rgba(0,0,0,.50));
+  backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
+  border:2px solid rgba(255,255,255,.8);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.8),0 12px 28px rgba(0,0,0,.55),0 0 18px rgba(255,255,255,.12);
+}
+
+/* --- Biblioteca, buscador y hojas: filas de vidrio con borde 2px y brillo diagonal --- */
+.row,.hero,.stat,.plItem,.vizStyle,.searchWrap,.search,.back,#lyrCard,#qPanel,#eqPanel,#vizSheet,#plPanel{
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.35),transparent 30%,transparent 70%,rgba(255,255,255,.14)),
+    linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,.08) 55%,rgba(0,0,0,.42));
+  backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  border:2px solid rgba(255,255,255,.8);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -1px 0 rgba(255,255,255,.14),0 10px 28px rgba(0,0,0,.5),0 0 16px rgba(255,255,255,.10);
+}
+.row.on{
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.45),transparent 30%,transparent 70%,rgba(255,255,255,.18)),
+    linear-gradient(135deg,rgba(255,255,255,.38),rgba(255,255,255,.12) 55%,rgba(0,0,0,.38));
+  border:2px solid rgba(255,255,255,.95);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 3px 0 0 rgba(255,255,255,.95),0 10px 28px rgba(0,0,0,.5),0 0 20px rgba(255,255,255,.18);
+}
+.row .art,.hero .art{border:2px solid rgba(255,255,255,.85);box-shadow:inset 0 2px 0 rgba(255,255,255,.8),0 6px 18px rgba(0,0,0,.4)}
+.hero{border:2px solid rgba(255,255,255,.85)}
+#lyrCard.open{
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.40),transparent 30%,transparent 70%,rgba(255,255,255,.16)),
+    linear-gradient(135deg,rgba(255,255,255,.32),rgba(255,255,255,.10) 55%,rgba(0,0,0,.40));
+  border:2px solid rgba(255,255,255,.85);
+}
+
 </style>
 </head>
 <body>
@@ -562,11 +1057,11 @@ body.glass #full{background:linear-gradient(180deg,rgba(10,6,24,.55),rgba(2,2,10
 </div>
 
 <nav id="tabs">
-  <button data-t="home" class="on"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg>Inicio</button>
-  <button data-t="search"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 10-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1114 9.5 4.5 4.5 0 019.5 14z"/></svg>Buscar</button>
-  <button data-t="player"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zm-2 5l7 4-7 4z"/></svg>Reproduciendo</button>
-  <button data-t="lib"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 4h2v16H4zM8 4h2v16H8zM12 4h2v16h-2zM16 4h2v16h-2zM20 4h2v16h-2z"/></svg>Biblioteca</button>
-  <button data-t="profile"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M12 12a5 5 0 100-10 5 5 0 000 10zm0 2c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></svg>Perfil</button>
+  <button aria-label="Inicio" data-t="home" class="on"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg>Inicio</button>
+  <button aria-label="Buscar" data-t="search"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 10-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1114 9.5 4.5 4.5 0 019.5 14z"/></svg>Buscar</button>
+  <button aria-label="Reproduciendo" data-t="player"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zm-2 5l7 4-7 4z"/></svg>Reproduciendo</button>
+  <button aria-label="Biblioteca" data-t="lib"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 4h2v16H4zM8 4h2v16H8zM12 4h2v16h-2zM16 4h2v16h-2zM20 4h2v16h-2z"/></svg>Biblioteca</button>
+  <button aria-label="Perfil" data-t="profile"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M12 12a5 5 0 100-10 5 5 0 000 10zm0 2c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></svg>Perfil</button>
 </nav>
 
 <div id="full">
@@ -591,6 +1086,9 @@ body.glass #full{background:linear-gradient(180deg,rgba(10,6,24,.55),rgba(2,2,10
     <button id="mDelete">Borrar</button>
     <button id="mLetra">Letra</button>
     <button id="mCola">Cola</button>
+    <button id="mMini">Mini</button>
+    <button id="mEq">Ecualizador</button>
+    <button id="mOut">Bocina</button>
   </div>
   <div class="pbody">
     <div id="cover">♪</div>
@@ -834,6 +1332,7 @@ function render(){
       <div class="themeDots">
         <button class="themeDot" data-theme="nova" style="background:#7C5CFF" aria-label="Nova"><span>Nova</span></button>
         <button class="themeDot" data-theme="galaxia" style="background:linear-gradient(135deg,#8B5CF6,#22D3EE)" aria-label="Galaxia"><span>Galaxia</span></button>
+        <button class="themeDot" data-theme="negroglass" style="background:linear-gradient(135deg,#000000,#FFFFFF);border:1px solid rgba(255,255,255,.4)" aria-label="Negro cristal"><span>Negro cristal</span></button>
         <button class="themeDot" data-theme="rojo" style="background:#FF3B30" aria-label="Rojo"><span>Rojo</span></button>
         <button class="themeDot" data-theme="azul" style="background:#3B82F6" aria-label="Azul"><span>Azul</span></button>
         <button class="themeDot" data-theme="verde" style="background:#22C55E" aria-label="Verde"><span>Verde</span></button>
@@ -1028,6 +1527,9 @@ $('#mPhoto').onclick=()=>{$('#menu').hidden=true;openPhoto();};
 $('#mShare').onclick=()=>{$('#menu').hidden=true;shareCurrent();};
 $('#mLetra').onclick=()=>{$('#menu').hidden=true;showPanel('l');};
 $('#mCola').onclick=()=>{$('#menu').hidden=true;showPanel('q');};
+$('#mMini').onclick=()=>{$('#menu').hidden=true;closeFull();};
+$('#mEq').onclick=()=>{$('#menu').hidden=true;showPanel('e');};
+$('#mOut').onclick=()=>{$('#menu').hidden=true;if(NAT&&M&&M.openBt)M.openBt({});else toast('Conecta una bocina por Bluetooth en Ajustes');};
 
 /* ---------- 2.13: visualizador, velocidad, temporizador, listas, ocultar ---------- */
 /* 2.14: visualizador AL RITMO. Web: AnalyserNode real del <audio>
@@ -1121,7 +1623,7 @@ function drawViz(){
   const bins=vizFreq.map(v=>Math.min(1,v*2.1)); /* Galaxia: ganancia x2.1 sobre la misma FFT real, sin inventar datos */
   ctx.clearRect(0,0,W,H);
   const WHITE='rgba(255,255,255,0.55)';
-  const GAL_GRAD=(()=>{const g=ctx.createLinearGradient(0,H,0,0);g.addColorStop(0,'#8B5CF6');g.addColorStop(.55,'#A78BFA');g.addColorStop(1,'#22D3EE');return g;})(); /* Galaxia: degradado violeta->cian, creado 1 vez por frame */
+  const GAL_GRAD=(()=>{const g=ctx.createLinearGradient(0,H,0,0);g.addColorStop(0,'rgba(255,255,255,0.35)');g.addColorStop(.55,'rgba(255,255,255,0.65)');g.addColorStop(1,'rgba(255,255,255,1)');return g;})(); /* Negro cristal: degradado blanco/transparente, creado 1 vez por frame */
   function thinBar(x,y,w,h){if(h<1)h=1;if(ctx.roundRect){ctx.beginPath();ctx.roundRect(x,y,w,h,Math.min(3,w/2));ctx.fill()}else ctx.fillRect(x,y,w,h)}
   /* Curva suave por los puntos (curvas cuadráticas por los puntos
      medios), para que la onda se deslice sin esquinas. */
@@ -1166,7 +1668,7 @@ function drawViz(){
     ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(pts[0][0],pts[0][1]);
     for(let i=1;i<pts.length-1;i++){ctx.quadraticCurveTo(pts[i][0],pts[i][1],(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2);}
     ctx.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);ctx.lineTo(W,H);ctx.closePath();
-    ctx.fillStyle='rgba(139,92,246,0.35)';ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,0.25)';ctx.fill();
     ctx.strokeStyle=GAL_GRAD;ctx.lineWidth=2.5;ctx.lineCap='round';ctx.lineJoin='round';
     smoothStroke(pts);
   }
@@ -1320,6 +1822,7 @@ if(!NAT)a.onended=()=>next(true);
    brillo y corazón al color elegido. Se guarda en el teléfono. */
 const THEMES={
  galaxia:{name:'Galaxia',acc:'#8B5CF6',acc2:'#22D3EE',hue:262,accRgb:'139,92,246',acc2Rgb:'34,211,238',lightRgb:'221,214,254',dark:'#6D28D9',darkRgb:'109,40,217',midRgb:'76,29,149',deep:'#4C1D95',deepRgb:'76,29,149'},
+ negroglass:{name:'Negro cristal',acc:'#FFFFFF',acc2:'#E5E7EB',hue:0,accRgb:'255,255,255',acc2Rgb:'229,231,235',lightRgb:'255,255,255',dark:'#6B7280',darkRgb:'107,114,128',midRgb:'55,65,81',deep:'#111827',deepRgb:'17,24,39'},
  nova:{name:'Nova',acc:'#7C5CFF',acc2:'#A78BFA',hue:258,accRgb:'124,92,255',acc2Rgb:'167,139,250',lightRgb:'221,214,254',dark:'#6D28D9',darkRgb:'109,40,217',midRgb:'76,29,149',deep:'#4C1D95',deepRgb:'76,29,149'},
  rojo:{name:'Rojo',acc:'#FF3B30',acc2:'#FF8A80',hue:0,accRgb:'239,68,68',acc2Rgb:'255,138,128',lightRgb:'254,202,202',dark:'#E5484D',darkRgb:'185,28,28',midRgb:'127,29,29',deep:'#C81E1E',deepRgb:'69,10,10'},
  azul:{name:'Azul',acc:'#3B82F6',acc2:'#93C5FD',hue:217,accRgb:'59,130,246',acc2Rgb:'147,197,253',lightRgb:'191,219,254',dark:'#1D4ED8',darkRgb:'29,78,216',midRgb:'30,64,175',deep:'#1E3A8A',deepRgb:'30,58,138'},
@@ -1345,9 +1848,9 @@ const THEMES={
  azulcielo:{name:'Azul cielo',acc:'#38BDF8',acc2:'#7DD3FC',hue:199,accRgb:'56,189,248',acc2Rgb:'125,211,252',lightRgb:'224,242,254',dark:'#0284C7',darkRgb:'2,132,199',midRgb:'12,74,110',deep:'#0C4A6E',deepRgb:'12,74,110'}
 };
 let themeName='rojo';
-/* Galaxia: tema por defecto en esta variante. La primera vez fuerza
-   Galaxia; si Alejandro cambia de tema en Perfil, se guarda y se respeta. */
-try{themeName=localStorage.getItem('mi-musica-theme')||'galaxia';if(localStorage.getItem('mi-musica-galaxia-first')!=='1'){themeName='galaxia';}localStorage.setItem('mi-musica-galaxia-first','1');}catch(e){themeName='galaxia';}
+/* Negro cristal: tema por defecto en esta variante. La primera vez fuerza
+   Negro cristal; si Alejandro cambia de tema en Perfil, se guarda y se respeta. */
+try{themeName=localStorage.getItem('mi-musica-theme')||'negroglass';if(localStorage.getItem('mi-musica-negro-first')!=='1'){themeName='negroglass';}localStorage.setItem('mi-musica-negro-first','1');}catch(e){themeName='negroglass';}
 if(!THEMES[themeName])themeName='nova';
 function applyTheme(name){
   const t=THEMES[name]||THEMES.nova;themeName=name;
